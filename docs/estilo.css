@@ -66,3 +66,6 @@ summary { cursor: pointer; font-weight: 700; color: var(--verde); min-height: 44
 .comprovante { width: 100%; height: auto; border-radius: 8px; display: block; }
 .fotos { display: grid; gap: 14px; }
 @media (min-width: 520px) { .volante { grid-template-columns: repeat(10, 1fr); } }
+.faixa { background: var(--ouro); color: var(--tinta); padding: 10px 0; font-size: .9rem; }
+.faixa button { min-height: 32px; padding: 2px 0; border: 0; background: none; color: inherit; font-size: inherit; text-decoration: underline; }
+.faixa button.confirmar { color: var(--erro); background: none; }

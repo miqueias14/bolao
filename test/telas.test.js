@@ -7,11 +7,11 @@ import { chromium } from "playwright-core";
 import { abrirBanco, criarAdm, cadastrar, membro } from "./ajuda.js";
 
 const TIPOS = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png" };
-let nav, b, srv, url, ctxs, erros;
+let nav, b, srv, url, ctxs, erros, ligado;
 before(async () => { nav = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" }); });
 after(() => nav.close());
 beforeEach(async () => {
-  b = await abrirBanco(); ctxs = []; erros = [];
+  b = await abrirBanco(); ctxs = []; erros = []; ligado = true;
   srv = http.createServer(async (req, res) => {
     try {
       const rpc = req.url.match(/^\/rest\/v1\/rpc\/(\w+)$/);
@@ -25,7 +25,7 @@ beforeEach(async () => {
       }
       const nome = req.url.split("?")[0].replace(/^\/bolao\//, "") || "index.html";
       res.setHeader("content-type", TIPOS[nome.split(".").pop()] || "text/plain");
-      if (nome === "config.js") return res.end(`export const URL_DO_BANCO = "${url}"; export const CHAVE_PUBLICA = "sb_publishable_teste";`);
+      if (nome === "config.js" && ligado) return res.end(`export const URL_DO_BANCO = "${url}"; export const CHAVE_PUBLICA = "sb_publishable_teste";`);
       let arq = await readFile(new URL("../docs/" + nome, import.meta.url));
       if (nome === "index.html") arq = arq.toString().replace("https://*.supabase.co", url);
       res.end(arq);
@@ -157,4 +157,25 @@ test("senha errada avisa, sessão encerrada volta para a entrada", async () => {
   await p.getByText("Falta o adm aprovar").waitFor();
   await p.getByRole("button", { name: "Sair" }).click();
   await p.getByRole("button", { name: "Entrar" }).waitFor();
+});
+
+test("sem banco ligado, o site abre como versão de teste", async () => {
+  ligado = false;
+  const p = await celular();
+  await p.getByText("Versão de teste").waitFor();
+  await foto(p, "demo-entrar");
+  await p.getByRole("button", { name: "Testar como adm" }).click();
+  await p.getByRole("link", { name: "Membros (1)" }).click();
+  await p.getByRole("button", { name: "Aprovar" }).click();
+  await p.getByText("Aprovados (2)").waitFor();
+  await semRolagemLateral(p);
+  await foto(p, "demo-adm");
+  await p.getByRole("button", { name: "Sair" }).click();
+  await p.getByRole("button", { name: "Testar como membro" }).click();
+  await p.getByText("10 jogos").waitFor();
+});
+test("com o banco ligado não aparece nada da versão de teste", async () => {
+  const p = await celular();
+  await p.getByRole("button", { name: "Entrar" }).waitFor();
+  assert.equal(await p.getByText(/versão de teste|testar como/i).count(), 0);
 });

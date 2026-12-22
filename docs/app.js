@@ -1,5 +1,6 @@
 import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js";
 import { lerJogos, lerDezenas } from "./dezenas.js";
+import { criarDemo, SENHA_DE_TESTE } from "./demo.js";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -24,7 +25,14 @@ const sessao = {
   },
 };
 
+const TESTE = !URL_DO_BANCO;
+const demo = TESTE && criarDemo({
+  ler: () => localStorage.getItem("bolao_teste"),
+  gravar: (t) => localStorage.setItem("bolao_teste", t),
+});
+
 async function banco(funcao, dados = {}) {
+  if (TESTE) return demo(funcao, dados);
   try {
     const r = await fetch(`${URL_DO_BANCO}/rest/v1/rpc/bolao_${funcao}`, {
       method: "POST",
@@ -73,7 +81,9 @@ function volante(marcadas = []) {
 
 // ---------------------------------------------------------------- telas de fora
 const fora = {
-  entrar: () => `<section class="bloco"><h2>Entre para ver os jogos</h2>
+  entrar: () => `${TESTE ? `<section class="bloco"><h2>Escolha como testar</h2>
+    <button data-acao="testar" data-usuario="adm">Testar como adm</button>
+    <button class="leve" data-acao="testar" data-usuario="ana">Testar como membro</button></section>` : ""}<section class="bloco"><h2>Entre para ver os jogos</h2>
     ${formulario("entrar", campo("Usuário", "usuario", USUARIO) +
       campo("Senha", "senha", 'type="password" autocomplete="current-password"'), "Entrar")}</section>
     <section class="bloco"><h2>Primeira vez aqui?</h2>
@@ -177,7 +187,6 @@ function cabecalho(aba) {
 async function mostrar() {
   const minha = ++vez;
   clearTimeout(espera);
-  if (!URL_DO_BANCO) { tela.innerHTML = `<p class="bloco">O site ainda está sendo montado. Volte daqui a pouco.</p>`; return; }
   if (sessao.token) {
     const r = await comToken("ver");
     if (minha !== vez) return;
@@ -252,6 +261,8 @@ const enviar = {
   senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value }, "Senha trocada."),
 };
 const clicar = {
+  testar: async (b) => { sessao.token = (await banco("entrar", { usuario: b.dataset.usuario, senha: SENHA_DE_TESTE })).token || null; irPara("#adm"); },
+  recomecar: () => { localStorage.removeItem("bolao_teste"); sessao.token = null; location.replace(location.pathname); },
   atualizar: () => mostrar(),
   sair: async () => { await comToken("sair"); sessao.token = null; irPara("#entrar"); },
   "apagar-jogo": (b) => salvar("apagar_jogo", { id: Number(b.dataset.id) }, "Jogo apagado."),
@@ -336,5 +347,8 @@ document.addEventListener("toggle", async (e) => {
   }
 }, true);
 
+if (TESTE) document.body.insertAdjacentHTML("afterbegin", `<div class="faixa"><div class="miolo"><b>Versão de teste.</b>
+  Os números e nomes são inventados e tudo fica só neste aparelho. Não use uma senha sua.
+  <button data-acao="recomecar" data-confirma>Recomeçar o teste</button></div></div>`);
 addEventListener("hashchange", () => { scrollTo(0, 0); mostrar(); });
 mostrar();
