@@ -11,19 +11,22 @@ const ver = (token) => b.chamar("bolao_ver", { token });
 const dezenas = async (token) => (await ver(token)).jogos?.map((j) => j.dezenas);
 
 // ---- primeiro acesso do adm
-test("código errado não cria adm", async () => {
-  const r = await b.chamar("bolao_comecar", { codigo: "chute", nome: "X", usuario: "xis", senha: "12345678" });
-  assert.match(r.erro, /código/i);
-  assert.equal(r.token, undefined);
-});
-test("código certo cria o adm já dentro", async () => {
-  const { eu } = await ver(await criarAdm(b));
+test("a primeira conta vira o adm, já aprovada", async () => {
+  assert.equal((await b.chamar("bolao_estado")).tem_adm, false);
+  const { eu } = await ver(await cadastrar(b));
   assert.deepEqual([eu.papel, eu.situacao], ["adm", "aprovado"]);
+  assert.equal((await b.chamar("bolao_estado")).tem_adm, true);
 });
-test("o código só serve uma vez", async () => {
+test("da segunda conta em diante é membro esperando aprovação", async () => {
   await criarAdm(b);
-  const r = await b.chamar("bolao_comecar", { codigo: b.codigo, nome: "Y", usuario: "ypsilon", senha: "12345678" });
-  assert.match(r.erro, /já/i);
+  for (const u of ["bia", "caio"]) {
+    const { eu } = await ver(await cadastrar(b, "Pessoa", u));
+    assert.deepEqual([eu.papel, eu.situacao], ["membro", "pendente"]);
+  }
+});
+test("cadastro com erro não gasta a vaga do adm", async () => {
+  await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "123" });
+  assert.equal((await ver(await criarAdm(b))).eu.papel, "adm");
 });
 test("rodar o SQL de novo não apaga nada", async () => {
   const adm = await criarAdm(b);

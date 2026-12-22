@@ -18,8 +18,7 @@ export async function abrirBanco() {
   vazio ??= postgresVazio();
   const db = await PGlite.create({ extensions: { pgcrypto }, loadDataDir: await vazio });
   await db.exec("create role anon; create role authenticated; create schema extensions; grant usage on schema extensions to anon;");
-  const saida = await db.exec(SQL);
-  const codigo = saida.at(-1)?.rows?.[0]?.codigo_do_adm;
+  await db.exec(SQL);
   // Chama como o site chama: papel anon, pela função pública.
   const chamar = async (fn, args = {}) => {
     const nomes = Object.keys(args);
@@ -30,11 +29,12 @@ export async function abrirBanco() {
       return r.rows[0].r;
     });
   };
-  return { db, codigo, chamar, sql: SQL, fechar: () => db.close() };
+  return { db, chamar, sql: SQL, fechar: () => db.close() };
 }
 
+// A primeira conta de um banco vazio vira o adm.
 export async function criarAdm(b) {
-  return (await b.chamar("bolao_comecar", { codigo: b.codigo, nome: "Chefe", usuario: "chefe", senha: "senha-do-adm" })).token;
+  return (await b.chamar("bolao_cadastrar", { nome: "Chefe", usuario: "chefe", senha: "senha-do-adm" })).token;
 }
 export async function cadastrar(b, nome = "Ana Souza", usuario = "ana", senha = "segredo1") {
   return (await b.chamar("bolao_cadastrar", { nome, usuario, senha })).token;

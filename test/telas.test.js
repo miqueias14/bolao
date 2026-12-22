@@ -55,8 +55,8 @@ const semRolagemLateral = async (p) => assert.ok(await p.evaluate(() => document
 const lancar = (token, ...jogos) => b.chamar("bolao_lancar", { token, jogos: JSON.stringify(jogos) });
 
 test("do cadastro até ver os jogos", async () => {
-  const p = await celular(null, "#comecar");
-  await p.getByLabel("Código").fill(b.codigo);
+  const p = await celular();
+  await p.getByText("A primeira conta é a do adm").waitFor();
   await p.getByLabel("Seu nome").fill("Chefe");
   await p.getByLabel("Usuário").fill("chefe");
   await p.getByLabel("Senha").fill("senha-do-adm");
@@ -164,7 +164,10 @@ test("sem banco ligado, o site abre como versão de teste", async () => {
   const p = await celular();
   await p.getByText("Versão de teste").waitFor();
   await foto(p, "demo-entrar");
-  await p.getByRole("button", { name: "Testar como adm" }).click();
+  await p.getByLabel("Seu nome").fill("Eu");
+  await p.getByLabel("Usuário").fill("eumesmo");
+  await p.getByLabel("Senha").fill("teste123");
+  await p.getByRole("button", { name: "Criar minha conta de adm" }).click();
   await p.getByRole("link", { name: "Membros (1)" }).click();
   await p.getByRole("button", { name: "Aprovar" }).click();
   await p.getByText("Aprovados (2)").waitFor();
@@ -175,6 +178,7 @@ test("sem banco ligado, o site abre como versão de teste", async () => {
   await p.getByText("10 jogos").waitFor();
 });
 test("com o banco ligado não aparece nada da versão de teste", async () => {
+  await criarAdm(b);
   const p = await celular();
   await p.getByRole("button", { name: "Entrar" }).waitFor();
   assert.equal(await p.getByText(/versão de teste|testar como/i).count(), 0);

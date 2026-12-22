@@ -1,5 +1,5 @@
 -- Banco de dados do bolão. Cole tudo no SQL Editor do Supabase e clique em Run.
--- Pode rodar de novo sem perder nada. No final aparece o código do primeiro acesso do adm.
+-- Pode rodar de novo sem perder nada. A primeira conta criada no site vira o adm.
 --
 -- As tabelas ficam no esquema "bolao", que o site não alcança. O site só chama as
 -- funções public.bolao_*, e cada uma confere quem está pedindo antes de responder.
@@ -10,7 +10,6 @@ revoke all on schema bolao from public, anon, authenticated;
 
 create table if not exists bolao.config (
   unica boolean primary key default true check (unica),
-  codigo text not null,
   resultado int[]
 );
 create table if not exists bolao.pessoas (
@@ -47,7 +46,10 @@ alter table bolao.tentativas enable row level security;
 alter table bolao.jogos enable row level security;
 alter table bolao.fotos enable row level security;
 
-insert into bolao.config (codigo) values (encode(extensions.gen_random_bytes(6), 'hex')) on conflict do nothing;
+-- Versões antigas deste arquivo usavam um código para criar o adm.
+alter table bolao.config drop column if exists codigo;
+drop function if exists public.bolao_comecar(text, text, text, text);
+insert into bolao.config default values on conflict do nothing;
 
 -- ---------------------------------------------------------------- uso interno
 
@@ -131,23 +133,20 @@ revoke all on all functions in schema bolao from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- entrada
 
-create or replace function public.bolao_comecar(codigo text, nome text, usuario text, senha text) returns jsonb
-language plpgsql security definer set search_path = '' as $$
-declare c text;
-begin
-  select k.codigo into c from bolao.config k for update;
-  if exists (select 1 from bolao.pessoas where papel = 'adm') then
-    return jsonb_build_object('erro', 'O adm já foi criado. Entre com seu usuário e senha.');
-  end if;
-  if trim(coalesce(bolao_comecar.codigo, '')) <> c then
-    return jsonb_build_object('erro', 'Código errado. Confira o código que apareceu no Supabase.');
-  end if;
-  return bolao.criar_pessoa(nome, usuario, senha, 'adm', 'aprovado');
-end $$;
+create or replace function public.bolao_estado() returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('tem_adm', exists (select 1 from bolao.pessoas where papel = 'adm'))
+$$;
 
+-- A primeira conta de todas vira o adm. As outras esperam a aprovação dele.
 create or replace function public.bolao_cadastrar(nome text, usuario text, senha text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
+  -- Um cadastro por vez, para dois ao mesmo tempo não virarem adm.
+  perform 1 from bolao.config for update;
+  if not exists (select 1 from bolao.pessoas where papel = 'adm') then
+    return bolao.criar_pessoa(nome, usuario, senha, 'adm', 'aprovado');
+  end if;
   if (select count(*) from bolao.pessoas where situacao = 'pendente') >= 200 then
     return jsonb_build_object('erro', 'Há cadastros demais esperando. Fale com o adm.');
   end if;
@@ -327,6 +326,4 @@ end $$;
 
 notify pgrst, 'reload schema';
 
-select case when exists (select 1 from bolao.pessoas where papel = 'adm')
-            then 'já usado' else codigo end as codigo_do_adm
-from bolao.config;
+select 'Pronto! Agora abra o site e crie a sua conta: a primeira vira o adm.' as resultado;

@@ -4,10 +4,20 @@ import { criarDemo } from "../docs/demo.js";
 
 let d, guardado;
 const nova = () => criarDemo({ ler: () => guardado, gravar: (t) => { guardado = t; } });
-beforeEach(() => { guardado = null; d = nova(); });
+let tokenAdm;
+beforeEach(() => {
+  guardado = null; d = nova();
+  tokenAdm = d("cadastrar", { nome: "Eu", usuario: "adm", senha: "teste123" }).token;
+});
 const entrar = (usuario) => d("entrar", { usuario, senha: "teste123" }).token;
 
-test("já vem com adm, membro, jogos e um pedido esperando", () => {
+test("a primeira conta da versão de teste vira o adm", () => {
+  assert.equal(d("ver", { token: tokenAdm }).eu.papel, "adm");
+  assert.equal(d("estado").tem_adm, true);
+  guardado = null;
+  assert.equal(nova()("estado").tem_adm, false);
+});
+test("já vem com membro, jogos e um pedido esperando", () => {
   assert.equal(d("ver", { token: entrar("adm") }).pendentes, 1);
   const ana = d("ver", { token: entrar("ana") });
   assert.equal(ana.eu.papel, "membro");

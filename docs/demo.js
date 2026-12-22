@@ -8,7 +8,7 @@ const EXEMPLOS = [[4, 11, 23, 35, 47, 58], [2, 9, 17, 28, 40, 53], [7, 14, 21, 3
 const inicio = () => ({
   proximo: 100, resultado: null, sessoes: {}, fotos: [],
   jogos: EXEMPLOS.map((dezenas, i) => ({ id: i + 1, dezenas })),
-  pessoas: [["Adm de teste", "adm", "adm", "aprovado"], ["Ana (exemplo)", "ana", "membro", "aprovado"], ["Carlos (exemplo)", "carlos", "membro", "pendente"]]
+  pessoas: [["Ana (exemplo)", "ana", "membro", "aprovado"], ["Carlos (exemplo)", "carlos", "membro", "pendente"]]
     .map(([nome, usuario, papel, situacao], i) => ({ id: i + 1, nome, usuario, papel, situacao, senha: SENHA_DE_TESTE })),
 });
 const arrumar = (u) => String(u).normalize("NFD").replace(/[\u0300-\u036f\s]/g, "").toLowerCase();
@@ -19,15 +19,17 @@ export function criarDemo({ ler, gravar }) {
   try { b = JSON.parse(ler()) || inicio(); } catch { b = inicio(); }
   const quem = (token) => b.pessoas.find((p) => p.id === b.sessoes[token]);
   const abrir = (p) => { const token = `t${b.proximo++}`; b.sessoes[token] = p.id; return { token }; };
+  const temAdm = () => b.pessoas.some((p) => p.papel === "adm");
   const repetido = (ds, menos) => b.jogos.some((j) => j.id !== menos && String(j.dezenas) === String(ds));
 
   const livres = {
-    comecar: () => erro("Na versão de teste o adm já existe. Use o botão “Testar como adm”."),
+    estado: () => ({ tem_adm: temAdm() }),
     cadastrar({ nome, usuario, senha }) {
       const u = arrumar(usuario);
       if (!/^[a-z0-9._-]{3,30}$/.test(u)) return erro("O usuário precisa ter de 3 a 30 letras ou números, sem símbolos.");
       if (b.pessoas.some((p) => p.usuario === u)) return erro("Esse usuário já existe. Escolha outro.");
-      const p = { id: b.proximo++, nome: nome.trim(), usuario: u, senha, papel: "membro", situacao: "pendente" };
+      const p = { id: b.proximo++, nome: nome.trim(), usuario: u, senha,
+        ...(temAdm() ? { papel: "membro", situacao: "pendente" } : { papel: "adm", situacao: "aprovado" }) };
       b.pessoas.push(p);
       return abrir(p);
     },
@@ -85,7 +87,7 @@ export function criarDemo({ ler, gravar }) {
     foto_apagar({ id }) { b.fotos = b.fotos.filter((f) => f.id !== id); return {}; },
   };
 
-  return (funcao, dados) => {
+  return (funcao, dados = {}) => {
     const antes = JSON.stringify(b);
     let r;
     if (livres[funcao]) r = livres[funcao](dados);

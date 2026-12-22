@@ -7,4 +7,6 @@ Site para o grupo ver os números jogados na Mega da Virada. Não tem pagamento 
 - `banco/banco.sql`: cria o banco no Supabase. Pode rodar de novo sem perder nada.
 - `npm install && npm test`: roda os testes (precisa do Chrome).
 
-Primeiro acesso do adm: abra o site com `#comecar` no fim do endereço e use o código que o SQL mostrou.
+A primeira conta criada no site vira o adm. As outras esperam a aprovação dele.
+
+Ao mudar algo em `docs/`, aumente o `?v=` no `index.html` e no começo do `app.js`, para os celulares não usarem a versão antiga guardada.

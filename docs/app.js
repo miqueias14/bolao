@@ -1,6 +1,6 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js";
-import { lerJogos, lerDezenas } from "./dezenas.js";
-import { criarDemo, SENHA_DE_TESTE } from "./demo.js";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=2";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=2";
+import { criarDemo, SENHA_DE_TESTE } from "./demo.js?v=2";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -27,8 +27,8 @@ const sessao = {
 
 const TESTE = !URL_DO_BANCO;
 const demo = TESTE && criarDemo({
-  ler: () => localStorage.getItem("bolao_teste"),
-  gravar: (t) => localStorage.setItem("bolao_teste", t),
+  ler: () => localStorage.getItem("bolao_teste2"),
+  gravar: (t) => localStorage.setItem("bolao_teste2", t),
 });
 
 async function banco(funcao, dados = {}) {
@@ -81,8 +81,7 @@ function volante(marcadas = []) {
 
 // ---------------------------------------------------------------- telas de fora
 const fora = {
-  entrar: () => `${TESTE ? `<section class="bloco"><h2>Escolha como testar</h2>
-    <button data-acao="testar" data-usuario="adm">Testar como adm</button>
+  entrar: () => `${TESTE ? `<section class="bloco"><h2>Quer ver como um membro vê?</h2>
     <button class="leve" data-acao="testar" data-usuario="ana">Testar como membro</button></section>` : ""}<section class="bloco"><h2>Entre para ver os jogos</h2>
     ${formulario("entrar", campo("Usuário", "usuario", USUARIO) +
       campo("Senha", "senha", 'type="password" autocomplete="current-password"'), "Entrar")}</section>
@@ -94,10 +93,10 @@ const fora = {
       campo("Usuário", "usuario", USUARIO, "Você escolhe. Use para entrar depois.") +
       campo("Senha", "senha", 'type="password" autocomplete="new-password" minlength="6"', "Pelo menos 6 letras ou números."), "Enviar cadastro")}
     <a href="#entrar">Já tenho cadastro</a></section>`,
-  comecar: () => `<section class="bloco"><h2>Criar a conta do adm</h2>
-    <p class="nota">Só funciona uma vez, com o código que apareceu no Supabase.</p>
-    ${formulario("comecar", campo("Código", "codigo", 'autocapitalize="none" autocomplete="off" spellcheck="false"') +
-      campo("Seu nome", "nome", 'autocomplete="name" maxlength="60"') + campo("Usuário", "usuario", USUARIO) +
+  // Só aparece enquanto ninguém tem conta.
+  primeiro: () => `<section class="bloco"><h2>A primeira conta é a do adm</h2>
+    <p class="nota">Ainda não há ninguém aqui. Quem se cadastrar agora vira o adm: aprova as pessoas, lança os jogos e põe o resultado.</p>
+    ${formulario("cadastrar", campo("Seu nome", "nome", 'autocomplete="name" maxlength="60"') + campo("Usuário", "usuario", USUARIO, "Você escolhe. Use para entrar depois.") +
       campo("Senha", "senha", 'type="password" autocomplete="new-password" minlength="8"', "Pelo menos 8 letras ou números."), "Criar minha conta de adm")}</section>`,
 };
 
@@ -184,22 +183,27 @@ function cabecalho(aba) {
       `<a href="#${k}"${k === aba || (k === "adm" && aba === "corrigir") ? ' aria-current="page"' : ""}>${v}</a>`).join("")}</nav>` : ""}`;
 }
 
+function falhou(erro) {
+  tela.innerHTML = `<section class="bloco"><p class="aviso erro">${esc(erro)}</p><button data-acao="atualizar">Tentar de novo</button></section>`;
+}
 async function mostrar() {
   const minha = ++vez;
   clearTimeout(espera);
   if (sessao.token) {
     const r = await comToken("ver");
     if (minha !== vez) return;
-    if (r.erro) {
-      tela.innerHTML = `<section class="bloco"><p class="aviso erro">${esc(r.erro)}</p><button data-acao="atualizar">Tentar de novo</button></section>`;
-      return;
-    }
+    if (r.erro) return falhou(r.erro);
     estado = r.sair ? {} : r;
   } else estado = {};
 
   const [pedida, id] = location.hash.slice(1).split("/");
   let aba, html;
-  if (!estado.eu) html = (Object.hasOwn(fora, pedida) ? fora[pedida] : fora.entrar)();
+  if (!estado.eu) {
+    const r = await banco("estado");
+    if (minha !== vez) return;
+    if (r.erro) return falhou(r.erro);
+    html = !r.tem_adm ? fora.primeiro() : pedida === "cadastro" ? fora.cadastro() : fora.entrar();
+  }
   else if (estado.eu.situacao !== "aprovado") {
     html = esperando();
     if (estado.eu.situacao === "pendente") espera = setTimeout(mostrar, 30000);
@@ -222,7 +226,7 @@ function irPara(hash) {
 const marcadas = (f) => new FormData(f).getAll("n").join(" ");
 async function entrarCom(funcao, f) {
   const r = await banco(funcao, Object.fromEntries(new FormData(f)));
-  if (r.token) { sessao.token = r.token; irPara("#jogos"); }
+  if (r.token) { sessao.token = r.token; irPara("#inicio"); }
   return r;
 }
 async function salvar(funcao, dados, mensagem, destino) {
@@ -234,11 +238,6 @@ async function salvar(funcao, dados, mensagem, destino) {
 const enviar = {
   entrar: (f) => entrarCom("entrar", f),
   cadastrar: (f) => entrarCom("cadastrar", f),
-  comecar: async (f) => {
-    const r = await banco("comecar", Object.fromEntries(new FormData(f)));
-    if (r.token) { sessao.token = r.token; irPara("#adm"); }
-    return r;
-  },
   lancar: (f) => {
     const { jogos, erros } = lerJogos(f.elements.texto.value);
     if (erros.length) return { erro: `${erros.join("\n")}\nNada foi salvo. Corrija e tente de novo.` };
@@ -262,7 +261,7 @@ const enviar = {
 };
 const clicar = {
   testar: async (b) => { sessao.token = (await banco("entrar", { usuario: b.dataset.usuario, senha: SENHA_DE_TESTE })).token || null; irPara("#adm"); },
-  recomecar: () => { localStorage.removeItem("bolao_teste"); sessao.token = null; location.replace(location.pathname); },
+  recomecar: () => { localStorage.removeItem("bolao_teste2"); sessao.token = null; location.replace(location.pathname); },
   atualizar: () => mostrar(),
   sair: async () => { await comToken("sair"); sessao.token = null; irPara("#entrar"); },
   "apagar-jogo": (b) => salvar("apagar_jogo", { id: Number(b.dataset.id) }, "Jogo apagado."),
