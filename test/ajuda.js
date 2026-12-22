@@ -17,7 +17,9 @@ async function postgresVazio() {
 export async function abrirBanco() {
   vazio ??= postgresVazio();
   const db = await PGlite.create({ extensions: { pgcrypto }, loadDataDir: await vazio });
-  await db.exec("create role anon; create role authenticated; create schema extensions; grant usage on schema extensions to anon;");
+  await db.exec("create role anon; create role authenticated; create schema extensions; grant usage on schema extensions to anon;" +
+    // O Supabase pode liberar sozinho tudo o que nasce no esquema public.
+    "grant usage on schema public to anon; alter default privileges in schema public grant all on tables to anon; alter default privileges in schema public grant all on functions to anon;");
   await db.exec(SQL);
   // Chama como o site chama: papel anon, pela função pública.
   const chamar = async (fn, args = {}) => {
