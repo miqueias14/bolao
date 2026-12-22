@@ -1,6 +1,6 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=5";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=5";
-import { quandoSera } from "./sorteio.js?v=5";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=6";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=6";
+import { quandoSera } from "./sorteio.js?v=6";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");

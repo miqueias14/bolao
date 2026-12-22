@@ -25,7 +25,7 @@ beforeEach(async () => {
       }
       const nome = req.url.split("?")[0].replace(/^\/bolao\//, "") || "index.html";
       res.setHeader("content-type", TIPOS[nome.split(".").pop()] || "text/plain");
-      if (nome === "config.js" && ligado) return res.end(`export const URL_DO_BANCO = "${url}"; export const CHAVE_PUBLICA = "sb_publishable_teste";`);
+      if (nome === "config.js") return res.end(`export const URL_DO_BANCO = "${ligado ? url : ""}"; export const CHAVE_PUBLICA = "sb_publishable_teste";`);
       let arq = await readFile(new URL("../docs/" + nome, import.meta.url));
       if (nome === "index.html") arq = arq.toString().replace("https://*.supabase.co", url);
       res.end(arq);
