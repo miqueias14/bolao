@@ -1,6 +1,6 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=7";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=7";
-import { quandoSera } from "./sorteio.js?v=7";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=10";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=10";
+import { dataBR, relogio, faixas, consultar, baixar, csv, lerFoto } from "./painel.js?v=10";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -13,7 +13,6 @@ let espera;            // relógio da tela "esperando aprovação"
 // ---------------------------------------------------------------- utilidades
 const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const dois = (n) => String(n).padStart(2, "0");
-const reais = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // O navegador do WhatsApp pode bloquear o armazenamento; aí vale só até fechar.
@@ -56,7 +55,6 @@ const campoNome = (ajuda) => campo("Seu nome", "nome", 'autocomplete="name" maxl
 const campoTelefone = () => campo("Telefone", "telefone", 'type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="(85) 99999-9999"', { ajuda: "WhatsApp, com DDD. Só o adm vê." });
 const telefone = (t) => t && `<a href="https://wa.me/55${t}" target="_blank" rel="noopener">(${t.slice(0, 2)}) ${t.slice(2, -4)}-${t.slice(-4)}</a>`;
 const campoSenha = (minimo) => campo("Senha", "senha", `type="password" autocomplete="new-password" minlength="${minimo}"`, { ajuda: `Pelo menos ${minimo} letras ou números.` });
-const campoValor = (valor) => campo("Quanto pagou", "valor", `type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" value="${valor}"`, { antes: "R$" });
 const formulario = (acao, dentro, botoes, extra = "") =>
   `<form data-acao="${acao}" ${extra}>${dentro}<p class="aviso" role="alert"></p>${botoes.startsWith("<") ? botoes : `<button>${botoes}</button>`}</form>`;
 const bolas = (ds, sorteadas) => `<ul class="dezenas${sorteadas ? " apurado" : ""}">${ds.map((d) =>
@@ -67,11 +65,13 @@ const PREMIO = { 4: "quadra", 5: "quina", 6: "sena" };
 function listaDeJogos(comAcoes) {
   if (!estado.jogos.length) return `<section class="bloco"><h2>Jogos</h2><p class="nota">Nenhum jogo lançado ainda.</p></section>`;
   const res = estado.resultado;
-  return `<section class="bloco"><h2>${comAcoes ? plural(estado.jogos.length, "jogo", "jogos") : "Números jogados"}</h2><div>${estado.jogos.map((j, i) => `
+  const ordem=estado.jogos.map((j,i)=>({...j,i}));
+  if(res&&!comAcoes)ordem.sort((a,b)=>acertos(b)-acertos(a));
+  return `<section class="bloco"><h2>${comAcoes ? plural(estado.jogos.length, "jogo", "jogos") : "Números jogados"}</h2><input class="util" type="search" id="buscar-jogo" placeholder="Buscar dezenas, ex. 05 18" aria-label="Buscar dezenas"><div>${ordem.map(j => `
     <div class="jogo" data-jogo="${j.dezenas}"${res ? ` data-acertos="${acertos(j)}"` : ""}>
-      <div class="rotulo"><b>Jogo ${i + 1}</b>${res ? `<span${PREMIO[Math.min(acertos(j), 6)] ? ' class="premio"' : ""}>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
+      <div class="rotulo"><b>Jogo ${j.i + 1}</b>${res ? `<span${PREMIO[Math.min(acertos(j), 6)] ? ' class="premio"' : ""}>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
       ${bolas(j.dezenas, res)}
-      ${comAcoes ? `<div class="acoes"><a class="botao texto" href="#corrigir/${j.id}">Corrigir</a>
+      ${comAcoes && !encerrado() ? `<div class="acoes"><a class="botao texto" href="#corrigir/${j.id}">Corrigir</a>
         <button class="texto" data-acao="apagar-jogo" data-id="${j.id}" data-confirma>Apagar</button></div>` : ""}
     </div>`).join("")}</div></section>`;
 }
@@ -83,23 +83,107 @@ function volante(marcadas = []) {
     <p class="nota" data-conta aria-live="polite">${marcadas.length} marcados</p>`;
 }
 
-const totalDeJogos = () => `<section class="total"><p>Total de jogos</p><p class="valor" data-total-jogos>${estado.jogos.length}</p>
-  <ul><li>${estado.resultado ? "Sorteado" : quandoSera()}</li><li>Sorteio em 31/12</li></ul></section>`;
-// Dinheiro: só na área do adm.
-const total = () => `<section class="total"><p>Total do bolão</p><p class="valor" data-total>${reais(estado.total)}</p>
-  <ul><li>${plural(estado.participantes, "pessoa", "pessoas")}</li><li>${plural(estado.jogos.length, "jogo", "jogos")}</li>
-  <li>${estado.resultado ? "Sorteado" : quandoSera()}</li></ul></section>`;
 
+const encerrado=()=>estado.edicao.fechado;
+const baseSite=location.origin+location.pathname;
+const convite=new URLSearchParams(location.search).get("convite");
+const zap=(texto)=>`https://wa.me/?text=${encodeURIComponent(texto)}`;
+function totalDeJogos(){
+  const e=estado.edicao;
+  return `<section class="total"><p>Total de jogos</p>
+    <p class="valor" data-total-jogos>${estado.jogos.length}</p>
+    <ul><li data-tempo>${estado.resultado?"Sorteado":relogio(e.data)}</li><li>Sorteio em ${dataBR(e.data).slice(0,5)}</li></ul>
+    ${encerrado()?`<small>Lista encerrada</small>`:""}</section>`;
+}
+const total=()=>`<section class="total"><p>Participantes aprovados</p><p class="valor">${estado.participantes}</p>
+  <ul><li>${plural(estado.jogos.length,"jogo","jogos")}</li><li data-tempo>${estado.resultado?"Sorteado":relogio(estado.edicao.data)}</li></ul></section>`;
+function ferramentas(){
+  return `<div class="bloco util"><p class="nota">${estado.participantes} participantes · ${estado.edicao.concurso?"Concurso "+estado.edicao.concurso+" · ":""}${dataBR(estado.edicao.data)} (Brasília)</p><div class="dupla"><button class="leve" data-acao="pdf">Imprimir / PDF</button><button class="leve" data-acao="csv">Excel (CSV)</button></div>
+  <a class="botao leve" href="${zap(`Confira os ${estado.jogos.length} jogos do bolão em ${baseSite}`)}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a>
+  <details class="caixa"><summary>Meu acesso · ${esc(estado.eu.nome)}</summary>
+  <p>Guarde o código em local seguro. Gerar outro invalida o anterior.</p>
+  <button data-acao="codigo">Gerar código de recuperação</button><p class="codigo"></p></details></div>`;
+}
+function configuracao(){
+  if(!estado.eu.principal)return "";
+  const e=estado.edicao;
+  const [dia,mes,ano,h,min]=dataBR(e.data).match(/\d+/g);
+  const nova=!!estado.resultado;
+  return `<section class="bloco caixa"><h2>${nova?"Próxima edição":"Configurar sorteio"}</h2>
+  ${nova||!encerrado()?`<form data-acao="configurar" class="bloco">
+  <label>Concurso (opcional)<input name="numero" type="number" min="1" max="2147483647" value="${nova?"":e.concurso||""}"></label>
+  <label>Data e hora de Brasília<input name="data" type="datetime-local" required value="${nova?"":`${ano}-${mes}-${dia}T${h}:${min}`}"></label>
+  <p class="aviso" role="alert"></p><button>${nova?"Arquivar e iniciar nova edição":"Salvar configuração"}</button></form>`:""}
+  ${!encerrado()?`<button class="leve" data-confirma data-acao="fechar">Encerrar jogos definitivamente</button>`:""}
+  <button class="leve" data-acao="historico">Histórico de alterações</button>
+  <div id="historico"></div><button class="leve" data-acao="arquivo">Edições anteriores</button><div id="arquivo"></div>
+  <button class="leve" data-acao="backup">Baixar cópia da edição</button></section>`;
+}
+function resumo(){
+  if(!estado.resultado)return "";
+  const [s,q,c]=faixas(estado.jogos,estado.resultado);
+  return `<div class="faixas caixa">${["Sena","Quina","Quadra"].map((n,i)=>`<div>${n}<b>${[s,q,c][i]}</b></div>`).join("")}</div>`;
+}
+const gerenciar=acao=>salvar("gerir",{acao},"Alteração salva.");
+const extras={
+  pdf:()=>window.print(),
+  csv:()=>csv(estado.jogos),
+  convite:()=>gerenciar("convite"),abrir:()=>gerenciar("abrir"),fechar:()=>gerenciar("fechar"),
+  lote:()=>{
+    const ids=[...tela.querySelectorAll("[data-lote]:checked")].filter(i=>!i.closest(".pessoa").hidden).map(i=>Number(i.value));
+    if(!ids.length)return {erro:"Selecione os cadastros pendentes."};
+    return salvar("aprovar_lote",{ids},"Cadastros aprovados.");
+  },
+  codigo:async b=>{
+    const r=await comToken("codigo");
+    if(r.codigo)b.nextElementSibling.textContent=r.codigo;
+    return r;
+  },
+  caixa:async()=>{
+    try{
+      const ds=await consultar(estado.edicao);
+      tela.querySelector('[name="dezenas"]').value=ds.map(dois).join(" ");
+      avisar("Confira as dezenas da Caixa antes de salvar.");
+    }catch{return {erro:"Resultado não confirmado. Confira a data e o concurso ou digite as dezenas."};}
+  },
+  historico:async()=>{
+    const r=await comToken("gerir",{acao:"historico"});
+    if(!r.erro&&tela.querySelector("#historico"))tela.querySelector("#historico").innerHTML=(r.itens||[]).map(h=>`<details><summary>${dataBR(h.instante)} · ${esc(h.autor)} · ${esc(h.evento)}</summary>${esc(JSON.stringify(h.detalhe))}</details>`).join("")||"Sem alterações.";
+    return r;
+  },
+  arquivo:async()=>{
+    const r=await comToken("arquivo");
+    if(!r.erro&&tela.querySelector("#arquivo"))tela.querySelector("#arquivo").innerHTML=(r.lista||[]).map(x=>`<button data-acao="edicao" data-id="${x.id}">Baixar ${x.concurso||""} · ${dataBR(x.data)}</button>`).join("")||"Sem edições anteriores.";
+    return r;
+  },
+  edicao:async b=>{
+    const r=await comToken("arquivo",{edicao:Number(b.dataset.id)});
+    if(r?.jogos||r?.data)baixar("edicao-"+b.dataset.id+".json",JSON.stringify(r));
+    return r;
+  },
+  backup:async()=>{
+    const {concurso,data}=estado.edicao;
+    const copia={concurso,data,resultado:estado.resultado,jogos:estado.jogos,fotos:[]};
+    for(const id of estado.fotos){
+      const r=await comToken("foto",{id});
+      if(!r.dados)return {erro:"Não foi possível copiar todas as fotos."};
+      copia.fotos.push({id,jogos:estado.vinculos[id],dados:r.dados});
+    }
+    baixar("bolao.json",JSON.stringify(copia));
+  }
+};
 // ---------------------------------------------------------------- telas de fora
 const capa = () => `<section class="capa"><h1>Bolão da Virada</h1>
-  <ul class="dezenas sorteadas" aria-hidden="true"><li>31</li><li>12</li><li>26</li></ul>
-  <p class="nota">Sorteio da Mega da Virada em 31 de dezembro. ${quandoSera()}.</p></section>`;
+  <ul class="dezenas sorteadas" aria-hidden="true">${dataBR(estado.data||"2026-12-31T20:00:00-03:00").slice(0,10).split("/").map(n=>`<li>${n.slice(-2)}</li>`).join("")}</ul>
+  <p class="nota">Sorteio · ${dataBR(estado.data||"2026-12-31T20:00:00-03:00")} (Brasília)</p></section>`;
 const fora = {
+  recuperar:()=>`<section class="bloco"><h2>Recuperar acesso</h2><p>Use o código gerado em Meu acesso. Sem ele, fale com o administrador.</p>
+  ${formulario("recuperar",campo("Código de recuperação","codigo",'autocomplete="off"')+campoSenha(8),"Redefinir senha")}<a href="#entrar">Voltar</a></section>`,
   entrar: () => `${capa()}<section class="caixa bloco"><h2>Entrar</h2>
     ${formulario("entrar", campo("Usuário", "usuario", USUARIO) +
       campo("Senha", "senha", 'type="password" autocomplete="current-password"'), "Entrar")}</section>
     <section class="bloco"><p class="nota">Primeira vez aqui? Os jogos aparecem depois que o adm aprovar seu cadastro.</p>
-    <a class="botao leve" href="#cadastro">Fazer meu cadastro</a></section>`,
+    <a class="botao leve" href="#cadastro">Fazer meu cadastro</a><a href="#recuperar">Esqueci minha senha</a></section>`,
   cadastro: () => `<section class="bloco"><h2>Fazer meu cadastro</h2>
     ${formulario("cadastrar", campoNome("Como o adm conhece você.") + campoTelefone() +
       campo("Usuário", "usuario", USUARIO, { ajuda: "Você escolhe. Use para entrar depois." }) + campoSenha(6), "Enviar cadastro")}
@@ -135,35 +219,39 @@ function resultado() {
 }
 
 const dentro = {
-  jogos: () => `${totalDeJogos()}${resultado()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
-    ${estado.fotos.length ? `<details class="caixa" data-fotos><summary class="linha">Ver o comprovante da lotérica</summary><div class="fotos"></div></details>` : ""}`,
+  jogos: () => `${totalDeJogos()}${resultado()}${resumo()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
+    ${estado.fotos.length ? `<details class="caixa" data-fotos><summary class="linha">Ver o comprovante da lotérica</summary><div class="fotos"></div></details>` : ""}
+    ${ferramentas()}`,
 
-  adm: () => `<section class="bloco"><h2>Lançar jogos</h2>
+  adm: () => encerrado()?`<h2>Jogos encerrados</h2>${listaDeJogos(false)}<a href="#jogos">Ver comprovantes e jogos</a>`:`<section class="bloco"><h2>Lançar jogos</h2>
     <div class="modos"><button data-acao="modo" data-modo="colar" aria-pressed="${colando}">Colar lista</button>
       <button data-acao="modo" data-modo="tocar" aria-pressed="${!colando}">Tocar nos números</button></div>
     ${colando ? formulario("lancar", `<div class="campo"><label for="lista">Um jogo por linha</label>
       <textarea id="lista" name="texto" required placeholder="04 11 23 35 47 58"></textarea>
       <small>Cole quantos quiser de uma vez, com 6 a 20 números cada.</small></div>`, "Salvar jogos")
-      : formulario("lancar-volante", volante(), "Salvar este jogo")}</section>
+      : formulario("lancar-volante", volante(), "Salvar este jogo")}
+    ${colando?`<div class="dupla"><label class="botao leve escolher">CSV / JSON<input type="file" accept=".csv,.txt,.json" data-importar></label><label class="botao leve escolher">Ler bilhete<input type="file" accept="image/*" data-ocr></label></div><small id="leitura">Revise cada linha antes de salvar. A leitura da foto é local.</small>`:""}
+    </section>
     ${listaDeJogos(true)}
     <section class="caixa bloco"><h2>Comprovante da lotérica</h2>
       <p class="nota">Opcional. Antes de fotografar, cubra o código de barras e o QR code: o bilhete é de quem apresenta.</p>
+      <label>Vincular aos jogos (opcional)<input id="vinculos" placeholder="Ex. 1, 2, 3"></label>
       <label class="botao leve escolher">Enviar foto<input type="file" accept="image/*" data-foto aria-label="Foto do comprovante"></label><p class="aviso" role="alert" data-aviso-foto></p>
       ${estado.fotos.length ? `<details data-fotos><summary class="linha">${plural(estado.fotos.length, "foto salva", "fotos salvas")}</summary><div class="fotos"></div></details>` : ""}</section>`,
 
   corrigir: (id) => {
     const i = estado.jogos.findIndex((j) => j.id === Number(id));
-    if (i < 0) { location.hash = "#adm"; return ""; }
+    if (i < 0 || encerrado()) { location.hash = "#adm"; return ""; }
     return `<section class="bloco"><h2>Corrigir o jogo ${i + 1}</h2>
       ${formulario("corrigir", volante(estado.jogos[i].dezenas), "Salvar correção", `data-id="${Number(id)}"`)}
       <a class="botao leve" href="#adm">Voltar sem mudar</a></section>`;
   },
 
   resultado: () => `<section class="bloco"><h2>Resultado do sorteio</h2>
-    <p class="nota">Digite depois do sorteio de 31 de dezembro. Os acertos aparecem para todo mundo.</p>
+    <p class="nota">Sorteio · ${dataBR(estado.edicao.data)} (Brasília). Salvar o resultado encerra os jogos definitivamente.</p><button data-acao="caixa" class="leve">Consultar Caixa</button><p class="nota" id="consulta">Confira as dezenas antes de publicar.</p>
     ${formulario("resultado", campo("As 6 dezenas sorteadas", "dezenas",
       `autocomplete="off" placeholder="00 00 00 00 00 00" value="${(estado.resultado || []).map(dois).join(" ")}"`), "Salvar resultado")}
-    ${estado.resultado ? `<button class="leve" data-acao="apagar-resultado" data-confirma>Apagar resultado</button>` : ""}</section>`,
+    ${estado.resultado ? `<button class="leve" data-acao="apagar-resultado" data-confirma>Apagar resultado</button>` : ""}</section>${configuracao()}`,
 
   membros: async () => {
     const r = await comToken("membros");
@@ -171,30 +259,36 @@ const dentro = {
     const grupo = (s) => r.membros.filter((m) => !m.sou_eu && m.situacao === s);
     const nome = (m) => `<span class="nome">${esc(m.nome)}${m.papel === "adm" ? ` <span class="selo">adm</span>` : ""}<small>${esc(m.usuario)}</small></span>`;
     const principal = estado.eu.principal;
-    const aprovar = (m, outro) => `<div class="pessoa"><div class="quem">${nome(m)}${telefone(m.telefone) || ""}</div><div class="dentro">${formulario("aprovar", campoValor(60),
+    const aprovar = (m, outro) => `<div class="pessoa"><div class="quem">${nome(m)}${telefone(m.telefone) || ""}</div><div class="dentro">${formulario("aprovar", m.situacao==="pendente"?`<label><input type="checkbox" data-lote value="${m.id}"> Selecionar</label>`:"",
       `<div class="dupla"><button>Aprovar</button>${outro}</div>`, `data-id="${m.id}"`)}</div></div>`;
     const remover = (m) => `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="remover" data-confirma>Remover</button>`;
     const cargo = (m) => (!principal ? "" : `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="${m.papel === "adm" ? "rebaixar" : "promover"}" data-confirma>${m.papel === "adm" ? "Tirar de adm" : "Tornar adm"}</button>`);
     // Em outro adm, só o principal mexe.
     const aprovado = (m) => (m.papel === "adm" && !principal
-      ? `<div class="pessoa"><div class="quem">${nome(m)}<span class="pago">${m.valor ? reais(m.valor) : "Sem valor"}</span></div></div>`
+      ? `<div class="pessoa"><div class="quem">${nome(m)}</div></div>`
       : conta(m, nome(m), `<div class="dupla">${cargo(m)}${remover(m)}</div>`));
-    const conta = (m, titulo, fim = "") => `<details class="pessoa"><summary>${titulo}<span class="pago">${m.valor ? reais(m.valor) : "Sem valor"}</span></summary>
-      <div class="dentro">${m.telefone && !m.sou_eu ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formulario("valor", campoValor(m.valor ?? 60), `<button class="leve">Salvar valor</button>`, `data-id="${m.id}"`)}
-      ${formulario("senha", campo("Nova senha", "senha", 'autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
+    const conta = (m, titulo, fim = "") => `<details class="pessoa"><summary>${titulo}</summary>
+      <div class="dentro">${m.telefone && !m.sou_eu ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formulario("senha", campo("Nova senha", "senha", 'type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
         `<button class="leve">Trocar senha</button>`, `data-id="${m.id}"`)}${fim}</div></details>`;
     const [pendentes, aprovados, recusados] = ["pendente", "aprovado", "recusado"].map(grupo);
-    const texto = encodeURIComponent(`Faça seu cadastro para ver os jogos do nosso bolão da Mega da Virada: ${location.origin}${location.pathname}`);
+    const texto = encodeURIComponent(`Faça seu cadastro para ver os jogos do nosso bolão da Mega da Virada: ${baseSite}${estado.edicao.convite?"?convite="+estado.edicao.convite+"#cadastro":""}`);
     return `${total()}
-      <section class="bloco"><h2>Esperando você (${pendentes.length})</h2>
+      <details><summary class="linha">Buscar, filtrar e gerenciar convites</summary>      <div class="bloco"><input type="search" id="busca" placeholder="Nome, usuário ou telefone" aria-label="Buscar participante">
+      <select id="filtro" aria-label="Situação"><option value="">Todos</option><option>Pendentes</option><option>Aprovados</option><option>Recusados</option></select>
+      ${principal?`<button data-acao="convite" data-confirma class="leve">${estado.edicao.convite?"Renovar convite":"Exigir convite"}</button>${estado.edicao.convite?'<button data-acao="abrir" data-confirma class="leve">Permitir cadastro sem convite</button>':""}`:""}
+      </div>
+</details>
+      <section class="bloco" data-grupo="Pendentes"><h2>Esperando você (${pendentes.length})</h2>
       ${pendentes.length ? `<div class="pessoas">${pendentes.map((m) => aprovar(m,
         `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="recusar">Recusar</button>`)).join("")}</div>`
         : `<p class="nota">Ninguém esperando agora. Mande o link para o pessoal se cadastrar.</p>`}
-      <a class="botao leve" href="https://wa.me/?text=${texto}" target="_blank" rel="noopener">Mandar o link no WhatsApp</a></section>
-      <section class="bloco"><h2>Aprovados (${aprovados.length})</h2>
-      ${aprovados.length ? `<p class="nota">Toque em uma pessoa para mudar o valor ou a senha. Só os adms veem quanto cada um pagou.</p>
+      ${pendentes.length>1?`<button data-confirma data-acao="lote">Aprovar selecionados</button>`:""}
+      <a class="botao leve" href="https://wa.me/?text=${texto}" target="_blank" rel="noopener">Mandar o link no WhatsApp</a>
+      </section>
+      <section class="bloco" data-grupo="Aprovados"><h2>Aprovados (${aprovados.length})</h2>
+      ${aprovados.length ? `<p class="nota">Toque em um nome para gerenciar o acesso.</p>
         <div class="pessoas">${aprovados.map(aprovado).join("")}</div>` : `<p class="nota">Ninguém aprovado ainda.</p>`}</section>
-      ${recusados.length ? `<section class="bloco"><h2>Recusados (${recusados.length})</h2><div class="pessoas">${recusados.map((m) => aprovar(m, remover(m))).join("")}</div></section>` : ""}
+      ${recusados.length ? `<section class="bloco" data-grupo="Recusados"><h2>Recusados (${recusados.length})</h2><div class="pessoas">${recusados.map((m) => aprovar(m, remover(m))).join("")}</div></section>` : ""}
       <section class="bloco"><div class="pessoas">${r.membros.filter((m) => m.sou_eu).map((m) =>
         conta(m, `<span class="nome">Minha conta<small>${esc(m.nome)}</small></span>`)).join("")}</div></section>`;
   },
@@ -220,17 +314,21 @@ function avisar(texto) {
   clearTimeout(some);
   some = setTimeout(() => toast.classList.remove("aberto"), 3500);
 }
+// A tela de carregamento só existe até a primeira resposta.
+const pronto = () => document.getElementById("carregando")?.remove();
 function falhou(erro) {
+  pronto();
   tela.innerHTML = `<section class="caixa bloco"><p class="aviso">${esc(erro)}</p><button data-acao="atualizar">Tentar de novo</button></section>`;
 }
 async function mostrar() {
   const minha = ++vez;
   clearTimeout(espera);
-  if (!URL_DO_BANCO) { tela.innerHTML = fora.fechado(); return; }
+  if (!URL_DO_BANCO) { pronto(); tela.innerHTML = fora.fechado(); return; }
   if (sessao.token) {
     const r = await comToken("ver");
     if (minha !== vez) return;
     if (r.erro) return falhou(r.erro);
+    if(r.eu?.situacao==="aprovado"&&!r.edicao)return falhou("O administrador precisa atualizar o banco do bolão.");
     estado = r.sair ? {} : r;
   } else estado = {};
 
@@ -240,7 +338,8 @@ async function mostrar() {
     const r = await banco("estado");
     if (minha !== vez) return;
     if (r.erro) return falhou(r.erro);
-    html = !r.tem_adm ? fora.primeiro() : pedida === "cadastro" ? fora.cadastro() : fora.entrar();
+    estado.data=r.data;
+    html = pedida==="recuperar" ? fora.recuperar() : !r.tem_adm ? fora.primeiro() : pedida === "cadastro" ? fora.cadastro() : fora.entrar();
   }
   else if (estado.eu.situacao !== "aprovado") {
     html = esperando();
@@ -255,9 +354,17 @@ async function mostrar() {
   const doAdm = estado.eu?.papel === "adm";
   topo.innerHTML = cabecalho();
   tela.innerHTML = html;
+  pronto();
   document.querySelector(".abas")?.remove();
   if (doAdm) tela.insertAdjacentHTML("afterend", abas(aba));
   document.body.classList.toggle("com-abas", doAdm);
+  if(aba==="resultado"&&!estado.resultado&&Date.now()>=Date.parse(estado.edicao.data)){
+    const input=tela.querySelector('[name="dezenas"]');
+    consultar(estado.edicao).then(ds=>{if(input.isConnected&&!input.value){
+      input.value=ds.map(dois).join(" ");
+      tela.querySelector("#consulta").textContent="Dezenas da Caixa. Confira antes de salvar.";
+    }}).catch(()=>{});
+  }
 }
 
 function irPara(hash) {
@@ -267,7 +374,10 @@ function irPara(hash) {
 // ---------------------------------------------------------------- ações
 const marcadas = (f) => new FormData(f).getAll("n").join(" ");
 async function entrarCom(funcao, f) {
-  const r = await banco(funcao, Object.fromEntries(new FormData(f)));
+  const dados=Object.fromEntries(new FormData(f));
+  if(funcao==="cadastrar"&&convite)dados.codigo=convite;
+  const r=await banco(funcao,dados);
+  if(r.token&&convite)history.replaceState(null,"",location.pathname);
   if (r.token) { sessao.token = r.token; irPara("#inicio"); }
   return r;
 }
@@ -280,7 +390,17 @@ async function salvar(funcao, dados, mensagem, destino) {
 const enviar = {
   entrar: (f) => entrarCom("entrar", f),
   cadastrar: (f) => entrarCom("cadastrar", f),
+  recuperar: async f=>{
+    const r=await banco("recuperar",Object.fromEntries(new FormData(f)));
+    if(!r.erro){avisar("Senha redefinida.");irPara("#entrar");}
+    return r;
+  },
+  configurar:f=>{
+    if(estado.resultado&&!confirm("Arquivar jogos e fotos e começar outra edição com os mesmos participantes?"))return;
+    return salvar("gerir",{acao:estado.resultado?"nova":"configurar",numero:Number(f.elements.numero.value)||null,data_nova:f.elements.data.value+":00-03:00"},"Edição configurada.");
+  },
   lancar: (f) => {
+    if(f.dataset.fotoLida&&!confirm("Você conferiu todas as dezenas e a quantidade de jogos com a foto original? A leitura pode trocar números."))return;
     const { jogos, erros } = lerJogos(f.elements.texto.value);
     if (erros.length) return { erro: `${erros.join("\n")}\nNada foi salvo. Corrija e tente de novo.` };
     if (!jogos.length) return { erro: "Escreva pelo menos um jogo." };
@@ -295,15 +415,15 @@ const enviar = {
     return r.erro ? { erro: `O jogo ${r.erro}.` }
       : salvar("corrigir", { id: Number(f.dataset.id), dezenas: r.dezenas }, "Jogo corrigido.", "#adm");
   },
-  aprovar: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "aprovar", senha: null, valor: Number(f.elements.valor.value) }, "Aprovado. A pessoa já vê os jogos."),
-  valor: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "valor", senha: null, valor: Number(f.elements.valor.value) }, "Valor salvo."),
+  aprovar: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "aprovar", senha: null }, "Cadastro aprovado."),
   resultado: (f) => {
     const r = lerDezenas(f.elements.dezenas.value, 6, 6);
     return r.erro ? { erro: `O resultado: ${r.erro}.` } : salvar("resultado", { dezenas: r.dezenas }, "Resultado salvo. Todo mundo já vê os acertos.");
   },
-  senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value, valor: null }, "Senha trocada."),
+  senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value }, "Senha trocada."),
 };
 const clicar = {
+  ...extras,
   "mostrar-senha": (b) => {
     const i = b.parentElement.querySelector("input"), ver = i.type === "password";
     i.type = ver ? "text" : "password"; b.textContent = ver ? "Esconder" : "Mostrar";
@@ -314,7 +434,7 @@ const clicar = {
   "apagar-jogo": (b) => salvar("apagar_jogo", { id: Number(b.dataset.id) }, "Jogo apagado."),
   "apagar-resultado": () => salvar("resultado", { dezenas: null }, "Resultado apagado."),
   "apagar-foto": (b) => salvar("foto_apagar", { id: Number(b.dataset.id) }, "Foto apagada."),
-  membro: (b) => salvar("membro", { id: Number(b.dataset.id), acao: b.dataset.fazer, senha: null, valor: null },
+  membro: (b) => salvar("membro", { id: Number(b.dataset.id), acao: b.dataset.fazer, senha: null },
     { recusar: "Cadastro recusado.", remover: "Pessoa removida.",
       promover: "Agora essa pessoa também é adm.", rebaixar: "Essa pessoa voltou a ser membro." }[b.dataset.fazer]),
 };
@@ -352,7 +472,11 @@ document.addEventListener("change", async (e) => {
     onde.textContent = "";
     e.target.disabled = true;
     let r;
-    try { r = await salvar("foto_salvar", { dados: await encolher(e.target.files[0]) }, "Foto salva."); }
+    try {
+      const lista=tela.querySelector("#vinculos").value.trim();
+      const ids=lista?lista.split(/[,\s;]+/).map(n=>estado.jogos[Number(n)-1]?.id):[];
+      if(ids.includes(undefined))r={erro:"Confira os números dos jogos."};
+      else r = await salvar("foto_salvar", { ids, dados: await encolher(e.target.files[0]) }, "Foto salva."); }
     catch { r = { erro: "Não consegui abrir essa foto. Tente outra ou tire um print dela." }; }
     e.target.disabled = false;
     if (r.erro) onde.textContent = r.erro;
@@ -386,9 +510,11 @@ document.addEventListener("toggle", async (e) => {
     if (r.dados) {
       const img = new Image();
       img.className = "comprovante"; img.alt = "Comprovante da lotérica"; img.src = r.dados;
+      const ns=estado.jogos.flatMap((j,i)=>estado.vinculos?.[id]?.includes(j.id)?[i+1]:[]);
+      if(ns.length)div.append("Jogos: "+ns.join(", "));
       div.append(img);
     } else div.textContent = r.erro || "Foto não disponível.";
-    if (estado.eu?.papel === "adm" && location.hash !== "#jogos")
+    if (!encerrado() && estado.eu?.papel === "adm" && location.hash !== "#jogos")
       div.insertAdjacentHTML("beforeend", `<p class="acoes"><button class="texto" data-acao="apagar-foto" data-id="${id}" data-confirma>Apagar foto</button></p>`);
     caixa.append(div);
   }
@@ -396,3 +522,59 @@ document.addEventListener("toggle", async (e) => {
 
 addEventListener("hashchange", () => { scrollTo(0, 0); mostrar(); });
 mostrar();
+
+document.addEventListener("input",e=>{
+  if(e.target.id==="buscar-jogo"){
+    const ns=(e.target.value.match(/\d+/g)||[]).map(Number);
+    for(const j of tela.querySelectorAll("[data-jogo]"))j.hidden=!ns.every(n=>j.dataset.jogo.split(",").map(Number).includes(n));
+  }
+  if(["busca","filtro"].includes(e.target.id)){
+    const normal=s=>s.normalize("NFD").replace(/\p{M}|[()\s-]/gu,"").toLowerCase();
+    const busca=normal(tela.querySelector("#busca").value),grupo=tela.querySelector("#filtro").value;
+    for(const g of tela.querySelectorAll("[data-grupo]")){
+      g.hidden=!!grupo&&grupo!==g.dataset.grupo;
+      for(const p of g.querySelectorAll(".pessoa")){
+        p.hidden=!normal(p.querySelector(".nome").textContent+(p.querySelector("a")?.textContent||"")).includes(busca);
+      }
+    }
+  }
+});
+document.addEventListener("change",async e=>{
+  const i=e.target;
+  if(!i.matches("[data-importar],[data-ocr]")||!i.files.length)return;
+  const texto=tela.querySelector("#lista"),info=tela.querySelector("#leitura");
+  info.textContent="Lendo arquivo…";
+  i.disabled=true;
+  try{
+    let linhas="ocr" in i.dataset?await lerFoto(i.files[0]):await i.files[0].text();
+    if(i.files[0].name.toLowerCase().endsWith(".json")){
+      linhas=JSON.parse(linhas).jogos.map(j=>j.dezenas.join(" ")).join("\n");
+    }
+    if(!linhas.trim())throw Error();
+    if("ocr" in i.dataset)texto.form.dataset.fotoLida="sim";
+    texto.value=[texto.value.trim(),linhas.trim()].filter(Boolean).join("\n");
+    info.textContent="Confira cada dezena e compare a quantidade de jogos com o original antes de salvar.";
+  }catch{info.textContent="Não consegui ler. Tente uma imagem mais nítida ou cole os jogos.";}
+  finally{i.disabled=false;i.value="";}
+});
+setInterval(()=>{
+  const t=tela.querySelector("[data-tempo]");
+  if(t&&estado.edicao&&!estado.resultado)t.textContent=relogio(estado.edicao.data);
+},1000);
+let atualizando=false;
+setInterval(async()=>{
+  if(document.hidden||atualizando||!estado.edicao||!(estado.eu.papel==="membro"||location.hash==="#jogos")||tela.querySelector("details[open]"))return;
+  const antes=vez;
+  atualizando=true;
+  try{
+    const r=await comToken("ver");
+    if(antes!==vez||r.erro)return;
+    if(r.sair||JSON.stringify(r)!==JSON.stringify(estado)){
+      const busca=tela.querySelector("#buscar-jogo")?.value;
+      await mostrar();
+      const campo=tela.querySelector("#buscar-jogo");
+      if(campo&&busca){campo.value=busca;campo.dispatchEvent(new Event("input",{bubbles:true}));}
+    }
+  }finally{atualizando=false;}
+},30000);
+if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("./sw.js").catch(()=>{});

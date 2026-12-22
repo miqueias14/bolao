@@ -20,11 +20,8 @@ create table if not exists bolao.pessoas (
   papel text not null default 'membro' check (papel in ('adm', 'auxiliar', 'membro')),
   situacao text not null default 'pendente' check (situacao in ('pendente', 'aprovado', 'recusado')),
   criado_em timestamptz not null default now(),
-  valor int,
   telefone text
 );
--- Quanto a pessoa pagou, em reais. O pagamento é por fora; aqui é só anotação.
-alter table bolao.pessoas add column if not exists valor int;
 alter table bolao.pessoas add column if not exists telefone text;
 -- "adm" é o adm principal, a primeira conta. "auxiliar" é outro adm, nomeado por ele.
 alter table bolao.pessoas drop constraint if exists pessoas_papel_check;
@@ -152,14 +149,106 @@ revoke all on all functions in schema bolao from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- entrada
 
+alter table bolao.config add column if not exists concurso int;
+alter table bolao.config add column if not exists data_hora timestamptz not null default '2026-12-31 20:00-03';
+alter table bolao.config add column if not exists fechado boolean not null default false;
+alter table bolao.config add column if not exists convite text;
+alter table bolao.pessoas add column if not exists recuperacao text;
+alter table bolao.fotos add column if not exists jogos bigint[] not null default '{}';
+update bolao.config set fechado=true where resultado is not null;
+create table if not exists bolao.historico(id bigint generated always as identity primary key, instante timestamptz default now(), autor text, evento text, detalhe jsonb);
+create table if not exists bolao.edicoes(id bigint generated always as identity primary key, dados jsonb);
+alter table bolao.historico enable row level security;
+alter table bolao.edicoes enable row level security;
+
+create or replace function bolao.logar(t text, evento text, detalhe jsonb) returns void
+language sql set search_path='' as $$
+ insert into bolao.historico(autor,evento,detalhe) values ((bolao.quem(t)).usuario,evento,detalhe)
+$$;
+
+create or replace function bolao.travado() returns boolean
+language sql set search_path='' as $$
+ select fechado or now()>=data_hora from bolao.config for update
+$$;
+
+create or replace function public.bolao_codigo(token text) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare codigo text:=encode(extensions.gen_random_bytes(16),'hex');
+begin
+ update bolao.pessoas set recuperacao=bolao.resumo(codigo) where id=(bolao.quem(token)).id and situacao='aprovado';
+ if not found then return bolao.negado(); end if;
+ return jsonb_build_object('codigo',codigo);
+end $$;
+
+create or replace function public.bolao_recuperar(codigo text, senha text) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare alvo bolao.pessoas; e text:=bolao.erro_na_senha(senha);
+begin
+ if e is not null then return jsonb_build_object('erro',e); end if;
+ select * into alvo from bolao.pessoas where recuperacao=bolao.resumo(trim(codigo)) and situacao='aprovado' for update;
+ if not found then return jsonb_build_object('erro','Código inválido ou já usado.'); end if;
+ update bolao.pessoas set recuperacao=null,senha=extensions.crypt(bolao_recuperar.senha,extensions.gen_salt('bf',10)) where id=alvo.id;
+ delete from bolao.sessoes where pessoa_id=alvo.id;
+ delete from bolao.tentativas where usuario=alvo.usuario;
+ return '{}';
+end $$;
+
+create or replace function public.bolao_gerir(token text, acao text, numero int default null, data_nova timestamptz default null) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare c bolao.config; registro jsonb;
+begin
+ if (bolao.quem(token)).papel is distinct from 'adm' then return bolao.negado(); end if;
+ select * into c from bolao.config for update;
+ if acao='historico' then
+   return jsonb_build_object('itens',(select jsonb_agg(h order by id desc) from bolao.historico h));
+ elsif acao='convite' then
+   update bolao.config set convite=encode(extensions.gen_random_bytes(16),'hex') where unica;
+ elsif acao='abrir' then
+   update bolao.config set convite=null where unica;
+ elsif acao='fechar' then
+   update bolao.config set fechado=true where unica;
+ elsif acao in ('configurar','nova') then
+   if data_nova is null or data_nova<=now() or numero<1 then return jsonb_build_object('erro','Confira o concurso e a data futura.'); end if;
+   if acao='nova' then
+     if c.resultado is null then return jsonb_build_object('erro','Registre o resultado antes de arquivar.'); end if;
+     registro:=jsonb_build_object('data',c.data_hora,'concurso',c.concurso,'resultado',c.resultado,
+       'jogos',(select jsonb_agg(j order by id) from bolao.jogos j),'fotos',(select jsonb_agg(f order by id) from bolao.fotos f));
+     insert into bolao.edicoes(dados) values(registro);
+     delete from bolao.fotos where true;
+     delete from bolao.jogos where true;
+   elsif bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
+   update bolao.config set concurso=numero,data_hora=data_nova,resultado=null,fechado=false where unica;
+ else return jsonb_build_object('erro','Opção inválida.'); end if;
+ perform bolao.logar(token,acao,jsonb_build_object('concurso',numero,'data',data_nova));
+ return '{}';
+end $$;
+
+create or replace function public.bolao_arquivo(token text, edicao bigint default null) returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+ if (bolao.quem(token)).papel is distinct from 'adm' then return bolao.negado(); end if;
+ if edicao is null then return jsonb_build_object('lista',(select jsonb_agg(jsonb_build_object('id',id,'data',dados->'data','concurso',dados->'concurso') order by id desc) from bolao.edicoes)); end if;
+ return (select dados from bolao.edicoes where id=edicao);
+end $$;
+
+create or replace function public.bolao_aprovar_lote(token text, ids bigint[]) returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+ if not bolao.eh_adm(token) then return bolao.negado(); end if;
+ update bolao.pessoas set situacao='aprovado' where id=any(ids) and situacao='pendente' and papel='membro';
+ perform bolao.logar(token,'aprovar em grupo',to_jsonb(ids));
+ return '{}';
+end $$;
+
 create or replace function public.bolao_estado() returns jsonb
 language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object('tem_adm', exists (select 1 from bolao.pessoas where papel = 'adm'))
+  select jsonb_build_object('data',(select data_hora from bolao.config),'restrito',(select convite is not null from bolao.config),'tem_adm', exists (select 1 from bolao.pessoas where papel = 'adm'))
 $$;
 
 -- A primeira conta de todas vira o adm. As outras esperam a aprovação dele.
 drop function if exists public.bolao_cadastrar(text, text, text);
-create or replace function public.bolao_cadastrar(nome text, usuario text, senha text, telefone text) returns jsonb
+drop function if exists public.bolao_cadastrar(text,text,text,text);
+create or replace function public.bolao_cadastrar(nome text, usuario text, senha text, telefone text, codigo text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
   -- Um cadastro por vez, para dois ao mesmo tempo não virarem adm.
@@ -167,6 +256,7 @@ begin
   if not exists (select 1 from bolao.pessoas where papel = 'adm') then
     return bolao.criar_pessoa(nome, usuario, senha, telefone, 'adm', 'aprovado');
   end if;
+  if exists(select 1 from bolao.config where convite is not null and convite is distinct from codigo) then return jsonb_build_object('erro','Peça o link de convite atualizado ao adm.'); end if;
   if (select count(*) from bolao.pessoas where situacao = 'pendente') >= 200 then
     return jsonb_build_object('erro', 'Há cadastros demais esperando. Fale com o adm.');
   end if;
@@ -211,14 +301,15 @@ begin
     'papel', case when p.papel = 'membro' then 'membro' else 'adm' end, 'principal', p.papel = 'adm'));
   if p.situacao <> 'aprovado' then return r; end if;
   r := r || jsonb_build_object(
+    'edicao',(select jsonb_build_object('concurso',concurso,'data',data_hora,'fechado',fechado or now()>=data_hora,'convite',case when p.papel<>'membro' then convite end) from bolao.config),
+    'participantes',(select count(*) from bolao.pessoas where situacao='aprovado'),
+    'vinculos',(select jsonb_object_agg(id,jogos) from bolao.fotos),
     'jogos', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'dezenas', dezenas) order by id), '[]') from bolao.jogos),
     'resultado', (select to_jsonb(resultado) from bolao.config),
     'fotos', (select coalesce(jsonb_agg(id order by id), '[]') from bolao.fotos));
   if p.papel <> 'membro' then
     -- O auxiliar não vê o principal, nem indiretamente pela soma.
     r := r || (select jsonb_build_object(
-      'total', coalesce(sum(x.valor) filter (where x.situacao = 'aprovado'), 0),
-      'participantes', count(x.valor) filter (where x.situacao = 'aprovado'),
       'pendentes', count(*) filter (where x.situacao = 'pendente'))
       from bolao.pessoas x where p.papel = 'adm' or x.papel <> 'adm');
   end if;
@@ -240,13 +331,13 @@ declare eu bolao.pessoas := bolao.quem(token);
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
   return jsonb_build_object('membros', (select jsonb_agg(jsonb_build_object(
-    'id', p.id, 'nome', p.nome, 'usuario', p.usuario, 'situacao', p.situacao, 'valor', p.valor, 'telefone', p.telefone,
+    'id', p.id, 'nome', p.nome, 'usuario', p.usuario, 'situacao', p.situacao, 'telefone', p.telefone,
     'papel', case when p.papel = 'membro' then 'membro' else 'adm' end, 'sou_eu', p.id = eu.id) order by p.nome, p.id)
     from bolao.pessoas p where eu.papel = 'adm' or p.papel <> 'adm'));
 end $$;
 
-drop function if exists public.bolao_membro(text, bigint, text, text);
-create or replace function public.bolao_membro(token text, id bigint, acao text, senha text, valor int) returns jsonb
+drop function if exists public.bolao_membro(text, bigint, text, text, int);
+create or replace function public.bolao_membro(token text, id bigint, acao text, senha text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare eu bolao.pessoas := bolao.quem(token); alvo bolao.pessoas; e text; proprio boolean;
 begin
@@ -256,18 +347,14 @@ begin
   if alvo.id is null or (alvo.papel = 'adm' and eu.papel <> 'adm') then
     return jsonb_build_object('erro', 'Essa pessoa não está mais na lista.');
   end if;
-  proprio := alvo.id = eu.id and acao in ('senha', 'valor');
+  proprio := alvo.id = eu.id and acao = 'senha';
   if eu.papel <> 'adm' and not proprio and (alvo.papel = 'auxiliar' or acao in ('promover', 'rebaixar')) then
     return jsonb_build_object('erro', 'Só o adm principal pode fazer isso.');
   end if;
   if alvo.papel = 'adm' and not proprio then return jsonb_build_object('erro', 'O adm principal não pode ser alterado aqui.'); end if;
-  if acao in ('aprovar', 'valor') and coalesce(valor, 0) not between 60 and 1000000 then
-    return jsonb_build_object('erro', 'O mínimo para entrar é R$ 60. Confira o valor.');
-  end if;
   case acao
-    when 'aprovar' then update bolao.pessoas p set situacao = 'aprovado', valor = bolao_membro.valor where p.id = alvo.id;
-    when 'valor' then update bolao.pessoas p set valor = bolao_membro.valor where p.id = alvo.id;
-    when 'recusar' then update bolao.pessoas p set situacao = 'recusado', papel = 'membro', valor = null where p.id = alvo.id;
+    when 'aprovar' then update bolao.pessoas p set situacao = 'aprovado' where p.id = alvo.id;
+    when 'recusar' then update bolao.pessoas p set situacao = 'recusado', papel = 'membro', recuperacao = null where p.id = alvo.id;
     when 'remover' then delete from bolao.pessoas p where p.id = alvo.id;
     when 'promover' then
       if alvo.situacao <> 'aprovado' then return jsonb_build_object('erro', 'Aprove a pessoa antes de tornar adm.'); end if;
@@ -276,11 +363,12 @@ begin
     when 'senha' then
       e := bolao.erro_na_senha(senha);
       if e is not null then return jsonb_build_object('erro', e); end if;
-      update bolao.pessoas p set senha = extensions.crypt(bolao_membro.senha, extensions.gen_salt('bf', 10)) where p.id = alvo.id;
+      update bolao.pessoas p set recuperacao=null, senha = extensions.crypt(bolao_membro.senha, extensions.gen_salt('bf', 10)) where p.id = alvo.id;
       delete from bolao.sessoes s where s.pessoa_id = alvo.id and s.token <> bolao.resumo(bolao_membro.token);
       delete from bolao.tentativas t where t.usuario = alvo.usuario;
     else return jsonb_build_object('erro', 'Ação desconhecida.');
   end case;
+  perform bolao.logar(token,acao,jsonb_build_object('usuario',alvo.usuario));
   return '{}';
 end $$;
 
@@ -289,6 +377,7 @@ language plpgsql security definer set search_path = '' as $$
 declare j jsonb; d int[]; e text; i int := 0;
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
+  if bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
   -- O bloco desfaz a leva inteira se um jogo estiver errado.
   begin
     for j in select value from jsonb_array_elements(jogos) loop
@@ -303,6 +392,7 @@ begin
     end loop;
   exception when sqlstate 'BO001' then return jsonb_build_object('erro', sqlerrm);
   end;
+  perform bolao.logar(token,'lançar',jogos);
   return jsonb_build_object('salvos', i);
 end $$;
 
@@ -311,7 +401,9 @@ language plpgsql security definer set search_path = '' as $$
 declare e text := bolao.erro_nas_dezenas(dezenas, 6, 20);
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
+  if bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
   if e is not null then return jsonb_build_object('erro', 'Não deu para salvar: ' || e || '.'); end if;
+  perform bolao.logar(token,'corrigir',jsonb_build_object('id',id,'antes',(select j.dezenas from bolao.jogos j where j.id=bolao_corrigir.id),'depois',dezenas));
   update bolao.jogos j set dezenas = bolao.ordenar(bolao_corrigir.dezenas) where j.id = bolao_corrigir.id;
   return '{}';
 exception when unique_violation then return jsonb_build_object('erro', 'Esse jogo já está na lista.');
@@ -321,6 +413,9 @@ create or replace function public.bolao_apagar_jogo(token text, id bigint) retur
 language plpgsql security definer set search_path = '' as $$
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
+  if bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
+  perform bolao.logar(token,'apagar',(select to_jsonb(j) from bolao.jogos j where j.id=bolao_apagar_jogo.id));
+  update bolao.fotos set jogos=array_remove(jogos,bolao_apagar_jogo.id) where bolao_apagar_jogo.id=any(jogos);
   delete from bolao.jogos j where j.id = bolao_apagar_jogo.id;
   return '{}';
 end $$;
@@ -332,20 +427,25 @@ begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
   if dezenas is not null then e := bolao.erro_nas_dezenas(dezenas, 6, 6); end if;
   if e is not null then return jsonb_build_object('erro', 'Não deu para salvar: ' || e || '.'); end if;
-  update bolao.config set resultado = bolao.ordenar(dezenas) where unica;
+  perform bolao.logar(token,'resultado',to_jsonb(dezenas));
+  update bolao.config set fechado=true, resultado = bolao.ordenar(dezenas) where unica;
   return '{}';
 end $$;
 
-create or replace function public.bolao_foto_salvar(token text, dados text) returns jsonb
+drop function if exists public.bolao_foto_salvar(text,text);
+create or replace function public.bolao_foto_salvar(token text, dados text, ids bigint[] default '{}') returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
+  if bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
   if dados is null or left(dados, 23) <> 'data:image/jpeg;base64,' or substr(dados, 24) !~ '^[A-Za-z0-9+/]+=*$' then
     return jsonb_build_object('erro', 'Esse arquivo não é uma foto.');
   end if;
   if length(dados) > 3000000 then return jsonb_build_object('erro', 'A foto ficou grande demais.'); end if;
   if (select count(*) from bolao.fotos) >= 20 then return jsonb_build_object('erro', 'Já tem 20 fotos. Apague uma antes.'); end if;
-  insert into bolao.fotos (dados) values (bolao_foto_salvar.dados);
+  if exists(select unnest(ids) except select id from bolao.jogos) then return jsonb_build_object('erro','Jogo inválido.'); end if;
+  insert into bolao.fotos (dados,jogos) values (bolao_foto_salvar.dados,ids);
+  perform bolao.logar(token,'comprovante',to_jsonb(ids));
   return '{}';
 end $$;
 
@@ -353,6 +453,8 @@ create or replace function public.bolao_foto_apagar(token text, id bigint) retur
 language plpgsql security definer set search_path = '' as $$
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
+  if bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
+  perform bolao.logar(token,'apagar foto',to_jsonb(id));
   delete from bolao.fotos f where f.id = bolao_foto_apagar.id;
   return '{}';
 end $$;

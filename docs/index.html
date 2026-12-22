@@ -3,23 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src 'self'; manifest-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://*.supabase.co https://servicebus2.caixa.gov.br; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="same-origin">
 <meta name="theme-color" content="#07090d">
 <title>Bolão da Virada</title>
 <meta property="og:title" content="Bolão da Virada">
 <meta property="og:description" content="Entre para ver os números que jogamos na Mega da Virada.">
+<link rel="manifest" href="manifest.webmanifest?v=10">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="bolao-192.png?v=10">
 <link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="estilo.css?v=7">
+<link rel="stylesheet" href="estilo.css?v=10">
 </head>
 <body>
+<div id="carregando" role="status">
+  <p class="marca">Bolão da Virada</p>
+  <ul class="dezenas" aria-hidden="true"><li></li><li></li><li></li><li></li><li></li><li></li></ul>
+  <p>Carregando os jogos</p>
+  <p class="demora">Está demorando. Confira a internet e atualize a página.</p>
+</div>
 <header class="topo" id="topo"></header>
-<main id="tela"><p class="nota">Carregando…</p></main>
+<main id="tela"></main>
 <div id="toast" role="status"></div>
 <footer class="rodape">Site particular do nosso grupo, sem ligação com a Caixa.</footer>
 <noscript><p>Ligue o JavaScript do navegador para abrir o bolão.</p></noscript>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

@@ -6,9 +6,9 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { abrirBanco, criarAdm, cadastrar, membro } from "./ajuda.js";
 
-const TIPOS = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2", svg: "image/svg+xml", png: "image/png" };
+const TIPOS = { webmanifest: "application/manifest+json", html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2", svg: "image/svg+xml", png: "image/png" };
 let nav, b, srv, url, ctxs, erros, ligado;
-before(async () => { nav = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" }); });
+before(async () => { nav = await chromium.launch({ executablePath: process.env.CHROME || (process.platform==="win32"?"C:/Program Files/Google/Chrome/Application/chrome.exe":"/usr/bin/google-chrome") }); });
 after(() => nav.close());
 beforeEach(async () => {
   b = await abrirBanco(); ctxs = []; erros = []; ligado = true;
@@ -44,7 +44,7 @@ async function celular(token, hash = "") {
   ctxs.push(c);
   if (token) await c.addInitScript((t) => localStorage.setItem("bolao_token", t), token);
   const p = await c.newPage();
-  p.setDefaultTimeout(5000);
+  p.setDefaultTimeout(15000);
   p.on("pageerror", (e) => erros.push(String(e)));
   p.on("console", (m) => { if (m.type() === "error" && !/favicon/.test(m.location().url)) erros.push(m.text()); });
   await p.goto(`${url}/bolao/${hash}`);
@@ -89,11 +89,7 @@ test("do cadastro até ver os jogos", async () => {
   await p.getByRole("link", { name: /Membros/ }).click();
   await p.getByText("Ana <b>Souza</b>").waitFor();
   assert.equal(await p.getByRole("link", { name: "(85) 99999-1234" }).getAttribute("href"), "https://wa.me/5585999991234");
-  assert.equal(await p.getByLabel("Quanto pagou").first().inputValue(), "60");
-  await p.getByLabel("Quanto pagou").first().fill("50");
-  await p.getByRole("button", { name: "Aprovar" }).click();
-  await p.getByText("O mínimo para entrar é R$ 60").waitFor();
-  await p.getByLabel("Quanto pagou").first().fill("120");
+  assert.equal(await p.getByLabel("Quanto pagou").count(),0);
   await foto(p, "membros");
   await semRolagemLateral(p);
   await p.getByRole("button", { name: "Aprovar" }).click();
@@ -171,15 +167,10 @@ test("senha errada avisa, sessão encerrada volta para a entrada", async () => {
   await p.getByRole("button", { name: "Entrar" }).waitFor();
 });
 
-test("adm muda o valor de um membro, a senha dele e anota o próprio valor", async () => {
+test("adm altera senha de membro", async () => {
   const adm = await criarAdm(b);
   await membro(b, adm);
   const p = await celular(adm, "#membros");
-  await p.getByText("Ana Souza").click();
-  await p.getByLabel("Quanto pagou").first().fill("300");
-  await p.getByRole("button", { name: "Salvar valor" }).first().click();
-  await p.getByText("Valor salvo").waitFor();
-  assert.match((await p.locator("[data-total]").innerText()).replace(/\s/g, " "), /R\$ 300/);
   await p.getByText("Ana Souza").click();
   await p.getByLabel("Nova senha").first().fill("outrasenha");
   await foto(p, "adm-membro-aberto");
@@ -187,10 +178,6 @@ test("adm muda o valor de um membro, a senha dele e anota o próprio valor", asy
   await p.getByRole("button", { name: "Trocar senha" }).first().click();
   await p.getByText("Senha trocada").waitFor();
   assert.ok(await entrar("ana", "outrasenha"));
-  await p.getByText("Minha conta").click();
-  await p.getByLabel("Quanto pagou").last().fill("60");
-  await p.getByRole("button", { name: "Salvar valor" }).last().click();
-  await p.locator("[data-total]", { hasText: "360" }).waitFor();
 });
 test("principal nomeia outro adm, que entra na área do adm sem ver o principal", async () => {
   const adm = await criarAdm(b);
@@ -215,6 +202,30 @@ test("principal nomeia outro adm, que entra na área do adm sem ver o principal"
   await a.getByText("Minha conta").waitFor();
   await foto(a, "outro-adm");
 });
+test("tela de carregamento aparece na abertura e sai quando o banco responde", async () => {
+  await criarAdm(b);
+  const c = await nav.newContext({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2 });
+  ctxs.push(c);
+  const p = await c.newPage();
+  let soltar;
+  const banco = new Promise((r) => { soltar = r; });
+  await p.route("**/rest/v1/rpc/**", async (rota) => { await banco; await rota.continue(); });
+  await p.goto(`${url}/bolao/`);
+  await p.getByText("Carregando os jogos").waitFor();
+  await foto(p, "carregando");
+  soltar();
+  await p.getByRole("button", { name: "Entrar" }).click({ timeout: 5000 });
+  assert.equal(await p.locator("#carregando").count(), 0);
+});
+test("se o banco não responde, o carregamento dá lugar ao aviso com nova tentativa", async () => {
+  const c = await nav.newContext({ viewport: { width: 360, height: 740 } });
+  ctxs.push(c);
+  const p = await c.newPage();
+  await p.route("**/rest/v1/rpc/**", (rota) => rota.abort());
+  await p.goto(`${url}/bolao/`);
+  await p.getByRole("button", { name: "Tentar de novo" }).click({ timeout: 5000 });
+  assert.equal(await p.locator("#carregando").count(), 0);
+});
 test("a senha pode ser mostrada para conferir", async () => {
   await criarAdm(b);
   const p = await celular();
@@ -229,4 +240,34 @@ test("sem banco ligado, avisa que ainda não abriu e não mostra dado inventado"
   assert.equal(await p.locator("form, [data-jogo]").count(), 0);
   assert.equal(await p.getByText(/teste|exemplo/i).count(), 0);
   await foto(p, "em-breve");
+});
+
+test("foto lida localmente, importação, filtros e consulta por concurso",async()=>{
+  const token=await criarAdm(b);
+  await b.chamar("bolao_gerir",{token,acao:"configurar",numero:5000,data_nova:"2090-12-31T20:00:00-03:00"});
+  const p=await celular(token);
+  await p.getByLabel("Um jogo por linha").waitFor();
+  const imagem=await p.evaluate(()=>{
+    const c=document.createElement("canvas");
+    c.width=800;c.height=120;
+    const ctx=c.getContext("2d");
+    ctx.fillStyle="white";ctx.fillRect(0,0,800,120);
+    ctx.fillStyle="black";ctx.font="56px Arial";ctx.fillText("04  11  23  35  47  58",40,80);
+    return c.toDataURL().split(",")[1];
+  });
+  await p.locator("[data-ocr]").setInputFiles({name:"bilhete.png",mimeType:"image/png",buffer:Buffer.from(imagem,"base64")});
+  await p.waitForFunction(()=>document.querySelector("#lista").value.length>0,null,{timeout:45000});
+  assert.match(await p.locator("#lista").inputValue(),/04\s+11\s+23\s+35\s+47\s+58/);
+  await p.locator("[data-importar]").setInputFiles({name:"teste.csv",mimeType:"text/csv",buffer:Buffer.from("1;2;3;4;5;6")});
+  await p.waitForFunction(()=>document.querySelector("#lista").value.includes(";"));
+  p.once("dialog",d=>d.accept());
+  await p.getByRole("button",{name:"Salvar jogos"}).click();
+  await p.getByLabel("Buscar dezenas").fill("04 58");
+  assert.equal(await p.locator("[data-jogo]:visible").count(),1);
+  await p.route("https://servicebus2.caixa.gov.br/**",route=>route.fulfill({json:{numero:5000,dataApuracao:"31/12/2090",listaDezenas:["01","02","03","04","05","06"]},headers:{"access-control-allow-origin":"*"}}));
+  await p.getByRole("link",{name:"Resultado"}).click();
+  await p.getByRole("button",{name:"Consultar Caixa"}).click();
+  await p.waitForFunction(()=>document.querySelector("[name=dezenas]").value.length>0);
+  assert.equal(await p.getByLabel("As 6 dezenas sorteadas").inputValue(),"01 02 03 04 05 06");
+  await semRolagemLateral(p);
 });

@@ -81,44 +81,16 @@ test("recusa senha curta", async () => {
   assert.match((await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "12345", telefone: "85999991234" })).erro, /6/);
 });
 
-// ---- quanto cada um pagou
-test("só o adm recebe a soma e quantos entraram; o membro não recebe valor nenhum", async () => {
-  const adm = await criarAdm(b);
-  const ana = await membro(b, adm);
-  await cadastrar(b, "Bia", "bia");
-  await mudar(b, adm, "bia", "aprovar", { valor: 120 });
-  const r = await ver(adm);
-  assert.deepEqual([r.total, r.participantes], [180, 2]);
-  assert.deepEqual(Object.keys(await ver(ana)).sort(), ["eu", "fotos", "jogos", "resultado"]);
+test("aprovação sem pagamentos",async()=>{
+ const adm=await criarAdm(b), ana=await membro(b,adm);
+ assert.equal((await ver(ana)).participantes,2);
+ assert.equal((await ver(adm)).total,undefined);
+ assert.ok((await b.chamar("bolao_membros",{token:adm})).membros.every(m=>!("valor" in m)));
+ assert.ok((await mudar(b,adm,"ana","valor")).erro);
 });
-test("não aprova com menos de 60 reais", async () => {
-  const adm = await criarAdm(b);
-  const ana = await cadastrar(b);
-  for (const valor of [59, null]) assert.match((await mudar(b, adm, "ana", "aprovar", { valor })).erro, /60/);
-  assert.equal((await ver(ana)).eu.situacao, "pendente");
-});
-test("quem está esperando ou foi recusado não entra na soma", async () => {
-  const adm = await criarAdm(b);
-  await membro(b, adm);
-  await cadastrar(b, "Bia", "bia");
-  await mudar(b, adm, "ana", "recusar");
-  const r = await ver(adm);
-  assert.deepEqual([r.total, r.participantes], [0, 0]);
-});
-test("adm corrige um valor e anota o próprio", async () => {
-  const adm = await criarAdm(b);
-  await membro(b, adm);
-  await mudar(b, adm, "ana", "valor", { valor: 200 });
-  await mudar(b, adm, "chefe", "valor", { valor: 60 });
-  assert.ok((await mudar(b, adm, "ana", "valor", { valor: 10 })).erro);
-  const r = await ver(adm);
-  assert.deepEqual([r.total, r.participantes], [260, 2]);
-});
-
 // ---- outros adms
 async function comOutroAdm() {
   const chefe = await criarAdm(b);
-  await mudar(b, chefe, "chefe", "valor", { valor: 500 });
   const ana = await membro(b, chefe);
   assert.deepEqual(await mudar(b, chefe, "ana", "promover"), {});
   return { chefe, ana, idChefe: await idDe(b, chefe, "chefe") };
@@ -136,17 +108,17 @@ test("o outro adm não recebe nada do principal: nem na lista, nem na soma", asy
   const lista = await b.chamar("bolao_membros", { token: ana });
   assert.deepEqual(lista.membros.map((m) => m.usuario), ["ana"]);
   const r = await ver(ana);
-  assert.deepEqual([r.total, r.participantes], [60, 1]);
+  assert.deepEqual([r.total, r.participantes], [undefined, 2]);
   assert.equal(r.eu.principal, false);
-  assert.equal((await ver(chefe)).total, 560);
+  assert.equal((await ver(chefe)).total, undefined);
 });
 test("o outro adm não consegue mexer no principal, nem sabendo o número dele", async () => {
   const { chefe, ana, idChefe } = await comOutroAdm();
   for (const acao of ["remover", "senha", "valor", "recusar", "aprovar", "rebaixar", "promover"])
-    assert.match((await b.chamar("bolao_membro", { token: ana, id: idChefe, acao, senha: "tomeiconta", valor: 60 })).erro, /não está mais na lista/, acao);
+    assert.match((await b.chamar("bolao_membro", { token: ana, id: idChefe, acao, senha: "tomeiconta" })).erro, /não está mais na lista/, acao);
   const r = await ver(chefe);
   assert.equal(r.eu.principal, true);
-  assert.equal(r.total, 560);
+  assert.equal(r.total, undefined);
 });
 test("só o principal nomeia, tira ou altera outros adms", async () => {
   const { chefe, ana } = await comOutroAdm();
@@ -154,7 +126,7 @@ test("só o principal nomeia, tira ou altera outros adms", async () => {
   await mudar(b, chefe, "caio", "promover");
   assert.match((await mudar(b, ana, "bia", "promover")).erro, /principal/);
   for (const acao of ["rebaixar", "remover", "recusar", "senha", "valor"])
-    assert.match((await mudar(b, ana, "caio", acao, { senha: "tomeiconta", valor: 60 })).erro, /principal/, acao);
+    assert.match((await mudar(b, ana, "caio", acao, { senha: "tomeiconta" })).erro, /principal/, acao);
   assert.deepEqual(await mudar(b, ana, "ana", "senha", { senha: "minhanova" }), {});
   assert.match((await mudar(b, ana, "ana", "remover")).erro, /principal/);
 });
