@@ -99,8 +99,8 @@ test("do cadastro até ver os jogos", async () => {
   await ana.getByRole("button", { name: "Ver se já fui aprovado" }).click();
   await ana.locator('[data-jogo="4,11,23,35,47,58"]').waitFor();
   assert.equal(await ana.getByRole("button", { name: "Apagar" }).count(), 0);
-  assert.match((await ana.locator("[data-total]").innerText()).replace(/\s/g, " "), /R\$ 120/);
-  await ana.getByText("1 pessoa", { exact: true }).waitFor();
+  assert.equal(await ana.locator("[data-total-jogos]").innerText(), "2");
+  assert.equal(await ana.getByText(/R\$|pessoa/).count(), 0);
   await semRolagemLateral(ana);
   await foto(ana, "membro");
 });

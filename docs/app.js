@@ -1,6 +1,6 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=3";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=3";
-import { quandoSera } from "./sorteio.js?v=3";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=4";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=4";
+import { quandoSera } from "./sorteio.js?v=4";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -65,7 +65,7 @@ const PREMIO = { 4: "quadra", 5: "quina", 6: "sena" };
 function listaDeJogos(comAcoes) {
   if (!estado.jogos.length) return `<section class="bloco"><h2>Jogos</h2><p class="nota">Nenhum jogo lançado ainda.</p></section>`;
   const res = estado.resultado;
-  return `<section class="bloco"><h2>${plural(estado.jogos.length, "jogo", "jogos")}</h2><div>${estado.jogos.map((j, i) => `
+  return `<section class="bloco"><h2>${comAcoes ? plural(estado.jogos.length, "jogo", "jogos") : "Números jogados"}</h2><div>${estado.jogos.map((j, i) => `
     <div class="jogo" data-jogo="${j.dezenas}"${res ? ` data-acertos="${acertos(j)}"` : ""}>
       <div class="rotulo"><b>Jogo ${i + 1}</b>${res ? `<span${PREMIO[Math.min(acertos(j), 6)] ? ' class="premio"' : ""}>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
       ${bolas(j.dezenas, res)}
@@ -81,6 +81,9 @@ function volante(marcadas = []) {
     <p class="nota" data-conta aria-live="polite">${marcadas.length} marcados</p>`;
 }
 
+const totalDeJogos = () => `<section class="total"><p>Total de jogos</p><p class="valor" data-total-jogos>${estado.jogos.length}</p>
+  <ul><li>${estado.resultado ? "Sorteado" : quandoSera()}</li><li>Sorteio em 31/12</li></ul></section>`;
+// Dinheiro: só na área do adm.
 const total = () => `<section class="total"><p>Total do bolão</p><p class="valor" data-total>${reais(estado.total)}</p>
   <ul><li>${plural(estado.participantes, "pessoa", "pessoas")}</li><li>${plural(estado.jogos.length, "jogo", "jogos")}</li>
   <li>${estado.resultado ? "Sorteado" : quandoSera()}</li></ul></section>`;
@@ -130,7 +133,7 @@ function resultado() {
 }
 
 const dentro = {
-  jogos: () => `${total()}${resultado()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
+  jogos: () => `${totalDeJogos()}${resultado()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
     ${estado.fotos.length ? `<details class="caixa" data-fotos><summary class="linha">Ver o comprovante da lotérica</summary><div class="fotos"></div></details>` : ""}`,
 
   adm: () => `<section class="bloco"><h2>Lançar jogos</h2>

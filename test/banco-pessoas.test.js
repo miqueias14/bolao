@@ -82,14 +82,14 @@ test("recusa senha curta", async () => {
 });
 
 // ---- quanto cada um pagou
-test("todos veem a soma e quantos entraram, sem ver o valor de cada um", async () => {
+test("só o adm recebe a soma e quantos entraram; o membro não recebe valor nenhum", async () => {
   const adm = await criarAdm(b);
   const ana = await membro(b, adm);
   await cadastrar(b, "Bia", "bia");
   await mudar(b, adm, "bia", "aprovar", { valor: 120 });
-  const r = await ver(ana);
+  const r = await ver(adm);
   assert.deepEqual([r.total, r.participantes], [180, 2]);
-  assert.ok(!JSON.stringify(r).includes("120"));
+  assert.deepEqual(Object.keys(await ver(ana)).sort(), ["eu", "fotos", "jogos", "resultado"]);
 });
 test("não aprova com menos de 60 reais", async () => {
   const adm = await criarAdm(b);

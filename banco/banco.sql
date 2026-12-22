@@ -195,13 +195,14 @@ begin
   r := jsonb_build_object('eu', jsonb_build_object('nome', p.nome, 'usuario', p.usuario, 'papel', p.papel, 'situacao', p.situacao));
   if p.situacao <> 'aprovado' then return r; end if;
   r := r || jsonb_build_object(
-    'total', (select coalesce(sum(valor), 0) from bolao.pessoas where situacao = 'aprovado'),
-    'participantes', (select count(valor) from bolao.pessoas where situacao = 'aprovado'),
     'jogos', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'dezenas', dezenas) order by id), '[]') from bolao.jogos),
     'resultado', (select to_jsonb(resultado) from bolao.config),
     'fotos', (select coalesce(jsonb_agg(id order by id), '[]') from bolao.fotos));
   if p.papel = 'adm' then
-    r := r || jsonb_build_object('pendentes', (select count(*) from bolao.pessoas where situacao = 'pendente'));
+    r := r || jsonb_build_object(
+    'total', (select coalesce(sum(valor), 0) from bolao.pessoas where situacao = 'aprovado'),
+    'participantes', (select count(valor) from bolao.pessoas where situacao = 'aprovado'),
+    'pendentes', (select count(*) from bolao.pessoas where situacao = 'pendente'));
   end if;
   return r;
 end $$;
