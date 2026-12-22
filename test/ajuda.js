@@ -42,8 +42,8 @@ export async function cadastrar(b, nome = "Ana Souza", usuario = "ana", senha = 
 export async function idDe(b, adm, usuario) {
   return (await b.chamar("bolao_membros", { token: adm })).membros.find((m) => m.usuario === usuario)?.id;
 }
-export async function mudar(b, adm, usuario, acao, senha = null) {
-  return b.chamar("bolao_membro", { token: adm, id: await idDe(b, adm, usuario), acao, senha });
+export async function mudar(b, adm, usuario, acao, { senha = null, valor = acao === "aprovar" ? 60 : null } = {}) {
+  return b.chamar("bolao_membro", { token: adm, id: await idDe(b, adm, usuario), acao, senha, valor });
 }
 export async function membro(b, adm, usuario = "ana") {
   const t = await cadastrar(b, "Ana Souza", usuario);

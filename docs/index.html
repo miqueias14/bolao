@@ -3,21 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="same-origin">
-<meta name="theme-color" content="#0b5a37">
+<meta name="theme-color" content="#07090d">
 <title>Bolão da Virada</title>
 <meta property="og:title" content="Bolão da Virada">
 <meta property="og:description" content="Entre para ver os números que jogamos na Mega da Virada.">
 <link rel="icon" href="icone.svg" type="image/svg+xml">
-<link rel="stylesheet" href="estilo.css?v=2">
+<link rel="preload" href="archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="estilo.css?v=3">
 </head>
 <body>
-<header class="topo"><div class="miolo" id="topo"><h1>Bolão da Virada</h1></div></header>
-<main class="miolo" id="tela"><p class="nota">Carregando…</p></main>
-<footer class="miolo rodape">Site particular do nosso grupo, sem ligação com a Caixa.</footer>
-<noscript><p class="miolo">Ligue o JavaScript do navegador para abrir o bolão.</p></noscript>
-<script type="module" src="app.js?v=2"></script>
+<header class="topo" id="topo"></header>
+<main id="tela"><p class="nota">Carregando…</p></main>
+<div id="toast" role="status"></div>
+<footer class="rodape">Site particular do nosso grupo, sem ligação com a Caixa.</footer>
+<noscript><p>Ligue o JavaScript do navegador para abrir o bolão.</p></noscript>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

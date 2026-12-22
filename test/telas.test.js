@@ -6,7 +6,7 @@ import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import { abrirBanco, criarAdm, cadastrar, membro } from "./ajuda.js";
 
-const TIPOS = { html: "text/html", js: "text/javascript", css: "text/css", svg: "image/svg+xml", png: "image/png" };
+const TIPOS = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2", svg: "image/svg+xml", png: "image/png" };
 let nav, b, srv, url, ctxs, erros, ligado;
 before(async () => { nav = await chromium.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome" }); });
 after(() => nav.close());
@@ -60,7 +60,7 @@ test("do cadastro até ver os jogos", async () => {
   await p.getByLabel("Seu nome").fill("Chefe");
   await p.getByLabel("Usuário").fill("chefe");
   await p.getByLabel("Senha").fill("senha-do-adm");
-  await foto(p, "comecar");
+  await foto(p, "primeira-conta");
   await p.getByRole("button", { name: "Criar minha conta de adm" }).click();
   await p.getByLabel("Um jogo por linha").fill("1 2 3 4 5");
   await p.getByRole("button", { name: "Salvar jogos" }).click();
@@ -71,6 +71,8 @@ test("do cadastro até ver os jogos", async () => {
   await p.locator('[data-jogo="4,11,23,35,47,58"]').waitFor();
 
   const ana = await celular();
+  await ana.getByRole("button", { name: "Entrar" }).waitFor();
+  assert.equal(await ana.getByText("A primeira conta é a do adm").count(), 0, "some em todos os aparelhos");
   await foto(ana, "entrar");
   await ana.getByRole("link", { name: "Fazer meu cadastro" }).click();
   await ana.getByLabel("Seu nome").fill("Ana <b>Souza</b>");
@@ -84,6 +86,11 @@ test("do cadastro até ver os jogos", async () => {
 
   await p.getByRole("link", { name: /Membros/ }).click();
   await p.getByText("Ana <b>Souza</b>").waitFor();
+  assert.equal(await p.getByLabel("Quanto pagou").first().inputValue(), "60");
+  await p.getByLabel("Quanto pagou").first().fill("50");
+  await p.getByRole("button", { name: "Aprovar" }).click();
+  await p.getByText("O mínimo para entrar é R$ 60").waitFor();
+  await p.getByLabel("Quanto pagou").first().fill("120");
   await foto(p, "membros");
   await semRolagemLateral(p);
   await p.getByRole("button", { name: "Aprovar" }).click();
@@ -92,13 +99,15 @@ test("do cadastro até ver os jogos", async () => {
   await ana.getByRole("button", { name: "Ver se já fui aprovado" }).click();
   await ana.locator('[data-jogo="4,11,23,35,47,58"]').waitFor();
   assert.equal(await ana.getByRole("button", { name: "Apagar" }).count(), 0);
+  assert.match((await ana.locator("[data-total]").innerText()).replace(/\s/g, " "), /R\$ 120/);
+  await ana.getByText("1 pessoa", { exact: true }).waitFor();
   await semRolagemLateral(ana);
   await foto(ana, "membro");
 });
 
 test("adm lança tocando nos números, corrige e apaga com confirmação", async () => {
   const p = await celular(await criarAdm(b));
-  await p.getByText("Escolher tocando nos números").click();
+  await p.getByRole("button", { name: "Tocar nos números" }).click();
   for (const n of ["04", "11", "23", "35", "47", "58"]) await p.locator("label.casa", { hasText: n }).click();
   await p.getByText("6 marcados").waitFor();
   await foto(p, "adm-volante");
@@ -159,27 +168,39 @@ test("senha errada avisa, sessão encerrada volta para a entrada", async () => {
   await p.getByRole("button", { name: "Entrar" }).waitFor();
 });
 
-test("sem banco ligado, o site abre como versão de teste", async () => {
-  ligado = false;
-  const p = await celular();
-  await p.getByText("Versão de teste").waitFor();
-  await foto(p, "demo-entrar");
-  await p.getByLabel("Seu nome").fill("Eu");
-  await p.getByLabel("Usuário").fill("eumesmo");
-  await p.getByLabel("Senha").fill("teste123");
-  await p.getByRole("button", { name: "Criar minha conta de adm" }).click();
-  await p.getByRole("link", { name: "Membros (1)" }).click();
-  await p.getByRole("button", { name: "Aprovar" }).click();
-  await p.getByText("Aprovados (2)").waitFor();
+test("adm muda o valor de um membro, a senha dele e anota o próprio valor", async () => {
+  const adm = await criarAdm(b);
+  await membro(b, adm);
+  const p = await celular(adm, "#membros");
+  await p.getByText("Ana Souza").click();
+  await p.getByLabel("Quanto pagou").first().fill("300");
+  await p.getByRole("button", { name: "Salvar valor" }).first().click();
+  await p.getByText("Valor salvo").waitFor();
+  assert.match((await p.locator("[data-total]").innerText()).replace(/\s/g, " "), /R\$ 300/);
+  await p.getByText("Ana Souza").click();
+  await p.getByLabel("Nova senha").first().fill("outrasenha");
+  await foto(p, "adm-membro-aberto");
   await semRolagemLateral(p);
-  await foto(p, "demo-adm");
-  await p.getByRole("button", { name: "Sair" }).click();
-  await p.getByRole("button", { name: "Testar como membro" }).click();
-  await p.getByText("10 jogos").waitFor();
+  await p.getByRole("button", { name: "Trocar senha" }).first().click();
+  await p.getByText("Senha trocada").waitFor();
+  assert.ok(await entrar("ana", "outrasenha"));
+  await p.getByText("Minha conta").click();
+  await p.getByLabel("Quanto pagou").last().fill("60");
+  await p.getByRole("button", { name: "Salvar valor" }).last().click();
+  await p.locator("[data-total]", { hasText: "360" }).waitFor();
 });
-test("com o banco ligado não aparece nada da versão de teste", async () => {
+test("a senha pode ser mostrada para conferir", async () => {
   await criarAdm(b);
   const p = await celular();
-  await p.getByRole("button", { name: "Entrar" }).waitFor();
-  assert.equal(await p.getByText(/versão de teste|testar como/i).count(), 0);
+  await p.getByLabel("Senha").fill("abc");
+  await p.getByRole("button", { name: "Mostrar" }).click();
+  assert.equal(await p.getByLabel("Senha").getAttribute("type"), "text");
+});
+test("sem banco ligado, avisa que ainda não abriu e não mostra dado inventado", async () => {
+  ligado = false;
+  const p = await celular();
+  await p.getByText("Os cadastros abrem em breve").waitFor();
+  assert.equal(await p.locator("form, [data-jogo]").count(), 0);
+  assert.equal(await p.getByText(/teste|exemplo/i).count(), 0);
+  await foto(p, "em-breve");
 });

@@ -24,6 +24,11 @@ test("da segunda conta em diante é membro esperando aprovação", async () => {
     assert.deepEqual([eu.papel, eu.situacao], ["membro", "pendente"]);
   }
 });
+test("o banco não aceita um segundo adm nem por engano", async () => {
+  await criarAdm(b);
+  await cadastrar(b);
+  await assert.rejects(b.db.exec("update bolao.pessoas set papel = 'adm' where usuario = 'ana'"), /unique/);
+});
 test("cadastro com erro não gasta a vaga do adm", async () => {
   await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "123" });
   assert.equal((await ver(await criarAdm(b))).eu.papel, "adm");
@@ -76,6 +81,40 @@ test("recusa senha curta", async () => {
   assert.match((await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "12345" })).erro, /6/);
 });
 
+// ---- quanto cada um pagou
+test("todos veem a soma e quantos entraram, sem ver o valor de cada um", async () => {
+  const adm = await criarAdm(b);
+  const ana = await membro(b, adm);
+  await cadastrar(b, "Bia", "bia");
+  await mudar(b, adm, "bia", "aprovar", { valor: 120 });
+  const r = await ver(ana);
+  assert.deepEqual([r.total, r.participantes], [180, 2]);
+  assert.ok(!JSON.stringify(r).includes("120"));
+});
+test("não aprova com menos de 60 reais", async () => {
+  const adm = await criarAdm(b);
+  const ana = await cadastrar(b);
+  for (const valor of [59, null]) assert.match((await mudar(b, adm, "ana", "aprovar", { valor })).erro, /60/);
+  assert.equal((await ver(ana)).eu.situacao, "pendente");
+});
+test("quem está esperando ou foi recusado não entra na soma", async () => {
+  const adm = await criarAdm(b);
+  await membro(b, adm);
+  await cadastrar(b, "Bia", "bia");
+  await mudar(b, adm, "ana", "recusar");
+  const r = await ver(adm);
+  assert.deepEqual([r.total, r.participantes], [0, 0]);
+});
+test("adm corrige um valor e anota o próprio", async () => {
+  const adm = await criarAdm(b);
+  await membro(b, adm);
+  await mudar(b, adm, "ana", "valor", { valor: 200 });
+  await mudar(b, adm, "chefe", "valor", { valor: 60 });
+  assert.ok((await mudar(b, adm, "ana", "valor", { valor: 10 })).erro);
+  const r = await ver(adm);
+  assert.deepEqual([r.total, r.participantes], [260, 2]);
+});
+
 // ---- login
 test("entra com a senha certa, mesmo digitando acento no usuário", async () => {
   await cadastrar(b, "Miquéias", "miqueias");
@@ -106,7 +145,7 @@ test("sair encerra a sessão no banco", async () => {
 test("nova senha dada pelo adm derruba a sessão antiga", async () => {
   const adm = await criarAdm(b);
   const ana = await membro(b, adm);
-  await mudar(b, adm, "ana", "senha", "novasenha");
+  await mudar(b, adm, "ana", "senha", { senha: "novasenha" });
   assert.equal((await ver(ana)).sair, true);
   assert.ok((await b.chamar("bolao_entrar", { usuario: "ana", senha: "novasenha" })).token);
 });

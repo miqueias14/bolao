@@ -1,18 +1,19 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=2";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=2";
-import { criarDemo, SENHA_DE_TESTE } from "./demo.js?v=2";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=3";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=3";
+import { quandoSera } from "./sorteio.js?v=3";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
 const SEM_NET = "Não deu para falar com o banco de dados. Confira a internet e tente de novo.";
 let estado = {};       // última resposta de bolao_ver
-let recado = "";       // aviso de sucesso para a próxima tela
+let colando = true;    // jeito de lançar jogos: colar a lista ou tocar nos números
 let vez = 0;           // descarta respostas que chegam depois de trocar de tela
 let espera;            // relógio da tela "esperando aprovação"
 
 // ---------------------------------------------------------------- utilidades
 const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const dois = (n) => String(n).padStart(2, "0");
+const reais = (n) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // O navegador do WhatsApp pode bloquear o armazenamento; aí vale só até fechar.
@@ -25,14 +26,7 @@ const sessao = {
   },
 };
 
-const TESTE = !URL_DO_BANCO;
-const demo = TESTE && criarDemo({
-  ler: () => localStorage.getItem("bolao_teste2"),
-  gravar: (t) => localStorage.setItem("bolao_teste2", t),
-});
-
 async function banco(funcao, dados = {}) {
-  if (TESTE) return demo(funcao, dados);
   try {
     const r = await fetch(`${URL_DO_BANCO}/rest/v1/rpc/bolao_${funcao}`, {
       method: "POST",
@@ -50,26 +44,34 @@ async function comToken(funcao, dados) {
 }
 
 // ---------------------------------------------------------------- pedaços de tela
-const aviso = () => { const t = recado; recado = ""; return `<p class="aviso certo" role="status">${esc(t)}</p>`; };
-const campo = (rotulo, nome, extra = "", ajuda = "") =>
-  `<label class="campo">${rotulo}<input name="${nome}" required ${extra}>${ajuda && `<small>${ajuda}</small>`}</label>`;
+let numero = 0;
+function campo(rotulo, nome, extra = "", { ajuda = "", antes = "" } = {}) {
+  const id = `c${++numero}`, senha = extra.includes('type="password"');
+  return `<div class="campo"><label for="${id}">${rotulo}</label>
+    <div class="entrada">${antes && `<span>${antes}</span>`}<input id="${id}" name="${nome}" required ${extra}>
+    ${senha ? `<button type="button" class="olho" data-acao="mostrar-senha">Mostrar</button>` : ""}</div>${ajuda && `<small>${ajuda}</small>`}</div>`;
+}
 const USUARIO = 'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"';
-const formulario = (acao, dentro, botao, extra = "") =>
-  `<form data-acao="${acao}" ${extra}>${dentro}<p class="aviso erro" role="alert"></p><button>${botao}</button></form>`;
+const campoNome = (ajuda) => campo("Seu nome", "nome", 'autocomplete="name" maxlength="60"', { ajuda });
+const campoSenha = (minimo) => campo("Senha", "senha", `type="password" autocomplete="new-password" minlength="${minimo}"`, { ajuda: `Pelo menos ${minimo} letras ou números.` });
+const campoValor = (valor) => campo("Quanto pagou", "valor", `type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" value="${valor}"`, { antes: "R$" });
+const formulario = (acao, dentro, botoes, extra = "") =>
+  `<form data-acao="${acao}" ${extra}>${dentro}<p class="aviso" role="alert"></p>${botoes.startsWith("<") ? botoes : `<button>${botoes}</button>`}</form>`;
 const bolas = (ds, sorteadas) => `<ul class="dezenas${sorteadas ? " apurado" : ""}">${ds.map((d) =>
   sorteadas?.includes(d) ? `<li class="acerto" aria-label="${d}, acertou">${dois(d)}</li>` : `<li>${dois(d)}</li>`).join("")}</ul>`;
 const acertos = (jogo) => jogo.dezenas.filter((d) => estado.resultado.includes(d)).length;
+const PREMIO = { 4: "quadra", 5: "quina", 6: "sena" };
 
 function listaDeJogos(comAcoes) {
-  if (!estado.jogos.length) return `<p class="nota">Nenhum jogo lançado ainda.</p>`;
+  if (!estado.jogos.length) return `<section class="bloco"><h2>Jogos</h2><p class="nota">Nenhum jogo lançado ainda.</p></section>`;
   const res = estado.resultado;
-  return `<section class="bloco bilhete"><h2>${plural(estado.jogos.length, "jogo", "jogos")}</h2>${estado.jogos.map((j, i) => `
+  return `<section class="bloco"><h2>${plural(estado.jogos.length, "jogo", "jogos")}</h2><div>${estado.jogos.map((j, i) => `
     <div class="jogo" data-jogo="${j.dezenas}"${res ? ` data-acertos="${acertos(j)}"` : ""}>
-      <div class="rotulo"><b>Jogo ${i + 1}</b>${res ? `<span>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
+      <div class="rotulo"><b>Jogo ${i + 1}</b>${res ? `<span${PREMIO[Math.min(acertos(j), 6)] ? ' class="premio"' : ""}>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
       ${bolas(j.dezenas, res)}
-      ${comAcoes ? `<div class="acoes"><a class="botao leve mini" href="#corrigir/${j.id}">Corrigir</a>
-        <button class="leve mini" data-acao="apagar-jogo" data-id="${j.id}" data-confirma>Apagar</button></div>` : ""}
-    </div>`).join("")}</section>`;
+      ${comAcoes ? `<div class="acoes"><a class="botao texto" href="#corrigir/${j.id}">Corrigir</a>
+        <button class="texto" data-acao="apagar-jogo" data-id="${j.id}" data-confirma>Apagar</button></div>` : ""}
+    </div>`).join("")}</div></section>`;
 }
 
 function volante(marcadas = []) {
@@ -79,69 +81,80 @@ function volante(marcadas = []) {
     <p class="nota" data-conta aria-live="polite">${marcadas.length} marcados</p>`;
 }
 
+const total = () => `<section class="total"><p>Total do bolão</p><p class="valor" data-total>${reais(estado.total)}</p>
+  <ul><li>${plural(estado.participantes, "pessoa", "pessoas")}</li><li>${plural(estado.jogos.length, "jogo", "jogos")}</li>
+  <li>${estado.resultado ? "Sorteado" : quandoSera()}</li></ul></section>`;
+
 // ---------------------------------------------------------------- telas de fora
+const capa = () => `<section class="capa"><h1>Bolão da Virada</h1>
+  <ul class="dezenas sorteadas" aria-hidden="true"><li>31</li><li>12</li><li>26</li></ul>
+  <p class="nota">Sorteio da Mega da Virada em 31 de dezembro. ${quandoSera()}.</p></section>`;
 const fora = {
-  entrar: () => `${TESTE ? `<section class="bloco"><h2>Quer ver como um membro vê?</h2>
-    <button class="leve" data-acao="testar" data-usuario="ana">Testar como membro</button></section>` : ""}<section class="bloco"><h2>Entre para ver os jogos</h2>
+  entrar: () => `${capa()}<section class="caixa bloco"><h2>Entrar</h2>
     ${formulario("entrar", campo("Usuário", "usuario", USUARIO) +
       campo("Senha", "senha", 'type="password" autocomplete="current-password"'), "Entrar")}</section>
-    <section class="bloco"><h2>Primeira vez aqui?</h2>
-    <p class="nota">Faça seu cadastro. Os jogos aparecem depois que o adm aprovar.</p>
+    <section class="bloco"><p class="nota">Primeira vez aqui? Os jogos aparecem depois que o adm aprovar seu cadastro.</p>
     <a class="botao leve" href="#cadastro">Fazer meu cadastro</a></section>`,
   cadastro: () => `<section class="bloco"><h2>Fazer meu cadastro</h2>
-    ${formulario("cadastrar", campo("Seu nome", "nome", 'autocomplete="name" maxlength="60"', "Como o adm conhece você.") +
-      campo("Usuário", "usuario", USUARIO, "Você escolhe. Use para entrar depois.") +
-      campo("Senha", "senha", 'type="password" autocomplete="new-password" minlength="6"', "Pelo menos 6 letras ou números."), "Enviar cadastro")}
-    <a href="#entrar">Já tenho cadastro</a></section>`,
+    ${formulario("cadastrar", campoNome("Como o adm conhece você.") +
+      campo("Usuário", "usuario", USUARIO, { ajuda: "Você escolhe. Use para entrar depois." }) + campoSenha(6), "Enviar cadastro")}
+    <a class="botao leve" href="#entrar">Já tenho cadastro</a></section>`,
   // Só aparece enquanto ninguém tem conta.
-  primeiro: () => `<section class="bloco"><h2>A primeira conta é a do adm</h2>
-    <p class="nota">Ainda não há ninguém aqui. Quem se cadastrar agora vira o adm: aprova as pessoas, lança os jogos e põe o resultado.</p>
-    ${formulario("cadastrar", campo("Seu nome", "nome", 'autocomplete="name" maxlength="60"') + campo("Usuário", "usuario", USUARIO, "Você escolhe. Use para entrar depois.") +
-      campo("Senha", "senha", 'type="password" autocomplete="new-password" minlength="8"', "Pelo menos 8 letras ou números."), "Criar minha conta de adm")}</section>`,
+  primeiro: () => `${capa()}<section class="caixa bloco"><h2>A primeira conta é a do adm</h2>
+    <p class="nota">Quem se cadastrar agora vira o adm: aprova as pessoas, lança os jogos e põe o resultado.</p>
+    ${formulario("cadastrar", campoNome("") + campo("Usuário", "usuario", USUARIO, { ajuda: "Você escolhe. Use para entrar depois." }) +
+      campoSenha(8), "Criar minha conta de adm")}</section>`,
+  fechado: () => `${capa()}<section class="caixa bloco"><h2>Os cadastros abrem em breve</h2>
+    <p class="nota">Volte daqui a pouco para se cadastrar e ver os jogos.</p></section>`,
 };
 
 function esperando() {
   const recusado = estado.eu.situacao === "recusado";
-  return `<section class="bloco"><h2>${recusado ? "Seu cadastro não foi aprovado" : "Falta o adm aprovar"}</h2>
+  return `<section class="caixa bloco"><h2>${recusado ? "Seu cadastro não foi aprovado" : "Falta o adm aprovar"}</h2>
     <p class="nota">${recusado ? "Se achar que foi engano, fale com o adm." :
       `Recebemos seu cadastro, ${esc(estado.eu.nome)}. Avise o adm no WhatsApp. Quando ele aprovar, os jogos aparecem aqui.`}</p>
     ${recusado ? "" : `<button data-acao="atualizar">Ver se já fui aprovado</button>`}</section>`;
 }
 
 // ---------------------------------------------------------------- telas de dentro
-function resumo() {
-  if (!estado.resultado || !estado.jogos.length) return "";
+function resultado() {
+  if (!estado.resultado) return "";
+  const sorteadas = `<section class="bloco"><h2>Números sorteados</h2>${bolas(estado.resultado).replace('"dezenas"', '"dezenas sorteadas"')}`;
+  if (!estado.jogos.length) return `${sorteadas}</section>`;
   const notas = estado.jogos.map(acertos);
   const melhor = Math.max(...notas);
   const quais = notas.flatMap((n, i) => (n === melhor ? [i + 1] : []));
-  const nome = { 4: "quadra", 5: "quina", 6: "sena" }[melhor];
   const lista = new Intl.ListFormat("pt-BR").format(quais.map(String));
-  return `<section class="bloco"><h2>${nome ? `Deu ${nome} no${quais.length > 1 ? "s jogos" : " jogo"} ${lista}!`
-    : `Não foi desta vez. O melhor jogo teve ${plural(melhor, "acerto", "acertos")}.`}</h2></section>`;
+  return `${sorteadas}<p>${PREMIO[melhor] ? `<b>Deu ${PREMIO[melhor]} no${quais.length > 1 ? "s jogos" : " jogo"} ${lista}!</b>`
+    : `Não foi desta vez. O melhor jogo teve ${plural(melhor, "acerto", "acertos")}.`}</p></section>`;
 }
-const dentro = {
-  jogos: () => resumo() + listaDeJogos(false) + (estado.fotos.length ? `<section class="bloco"><details data-fotos>
-    <summary>Ver o comprovante da lotérica</summary><div class="fotos"></div></details></section>` : ""),
 
-  adm: () => `${aviso()}<section class="bloco"><h2>Lançar jogos</h2>
-    ${formulario("lancar", `<label class="campo">Um jogo por linha<textarea name="texto" required inputmode="text" placeholder="04 11 23 35 47 58"></textarea>
-      <small>Pode colar vários de uma vez, com 6 a 20 números cada.</small></label>`, "Salvar jogos")}
-    <details><summary>Escolher tocando nos números</summary>${formulario("lancar-volante", volante(), "Salvar este jogo")}</details></section>
+const dentro = {
+  jogos: () => `${total()}${resultado()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
+    ${estado.fotos.length ? `<details class="caixa" data-fotos><summary class="linha">Ver o comprovante da lotérica</summary><div class="fotos"></div></details>` : ""}`,
+
+  adm: () => `<section class="bloco"><h2>Lançar jogos</h2>
+    <div class="modos"><button data-acao="modo" data-modo="colar" aria-pressed="${colando}">Colar lista</button>
+      <button data-acao="modo" data-modo="tocar" aria-pressed="${!colando}">Tocar nos números</button></div>
+    ${colando ? formulario("lancar", `<div class="campo"><label for="lista">Um jogo por linha</label>
+      <textarea id="lista" name="texto" required placeholder="04 11 23 35 47 58"></textarea>
+      <small>Cole quantos quiser de uma vez, com 6 a 20 números cada.</small></div>`, "Salvar jogos")
+      : formulario("lancar-volante", volante(), "Salvar este jogo")}</section>
     ${listaDeJogos(true)}
-    <section class="bloco"><h2>Comprovante da lotérica</h2>
+    <section class="caixa bloco"><h2>Comprovante da lotérica</h2>
       <p class="nota">Opcional. Antes de fotografar, cubra o código de barras e o QR code: o bilhete é de quem apresenta.</p>
-      <label class="campo">Foto do comprovante<input type="file" accept="image/*" data-foto></label><p class="aviso erro" role="alert" data-aviso-foto></p>
-      ${estado.fotos.length ? `<details data-fotos><summary>${plural(estado.fotos.length, "foto salva", "fotos salvas")}</summary><div class="fotos"></div></details>` : ""}</section>`,
+      <label class="botao leve escolher">Enviar foto<input type="file" accept="image/*" data-foto aria-label="Foto do comprovante"></label><p class="aviso" role="alert" data-aviso-foto></p>
+      ${estado.fotos.length ? `<details data-fotos><summary class="linha">${plural(estado.fotos.length, "foto salva", "fotos salvas")}</summary><div class="fotos"></div></details>` : ""}</section>`,
 
   corrigir: (id) => {
     const i = estado.jogos.findIndex((j) => j.id === Number(id));
     if (i < 0) { location.hash = "#adm"; return ""; }
     return `<section class="bloco"><h2>Corrigir o jogo ${i + 1}</h2>
       ${formulario("corrigir", volante(estado.jogos[i].dezenas), "Salvar correção", `data-id="${Number(id)}"`)}
-      <a href="#adm">Voltar sem mudar</a></section>`;
+      <a class="botao leve" href="#adm">Voltar sem mudar</a></section>`;
   },
 
-  resultado: () => `${aviso()}<section class="bloco"><h2>Resultado do sorteio</h2>
+  resultado: () => `<section class="bloco"><h2>Resultado do sorteio</h2>
     <p class="nota">Digite depois do sorteio de 31 de dezembro. Os acertos aparecem para todo mundo.</p>
     ${formulario("resultado", campo("As 6 dezenas sorteadas", "dezenas",
       `autocomplete="off" placeholder="00 00 00 00 00 00" value="${(estado.resultado || []).map(dois).join(" ")}"`), "Salvar resultado")}
@@ -149,46 +162,60 @@ const dentro = {
 
   membros: async () => {
     const r = await comToken("membros");
-    if (r.erro) return `<p class="aviso erro">${esc(r.erro)}</p>`;
+    if (r.erro) return `<p class="aviso">${esc(r.erro)}</p>`;
     const grupo = (s) => r.membros.filter((m) => m.papel !== "adm" && m.situacao === s);
-    const botao = (m, acao, texto, extra = "") => `<button class="mini ${extra}" data-acao="membro" data-id="${m.id}" data-fazer="${acao}"${acao === "remover" ? " data-confirma" : ""}>${texto}</button>`;
-    const linha = (m, botoes, resto = "") => `<div class="pessoa"><div><b>${esc(m.nome)}</b><small>usuário: ${esc(m.usuario)}</small></div>
-      <div class="acoes">${botoes}</div>${resto}</div>`;
-    const novaSenha = (m) => `<details><summary>${m.papel === "adm" ? "Trocar minha senha" : "Esqueceu a senha?"}</summary>${formulario("senha",
-      campo("Nova senha", "senha", 'autocomplete="off" autocapitalize="none" minlength="6"', "Pelo menos 6 letras ou números."), "Trocar senha", `data-id="${m.id}"`)}</details>`;
+    const nome = (m) => `<span class="nome">${esc(m.nome)}<small>${esc(m.usuario)}</small></span>`;
+    const aprovar = (m, outro) => `<div class="pessoa"><div class="quem">${nome(m)}</div><div class="dentro">${formulario("aprovar", campoValor(60),
+      `<div class="dupla"><button>Aprovar</button>${outro}</div>`, `data-id="${m.id}"`)}</div></div>`;
+    const remover = (m) => `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="remover" data-confirma>Remover</button>`;
+    const conta = (m, titulo, fim = "") => `<details class="pessoa"><summary>${titulo}<span class="pago">${m.valor ? reais(m.valor) : "Sem valor"}</span></summary>
+      <div class="dentro">${formulario("valor", campoValor(m.valor ?? 60), `<button class="leve">Salvar valor</button>`, `data-id="${m.id}"`)}
+      ${formulario("senha", campo("Nova senha", "senha", 'autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
+        `<button class="leve">Trocar senha</button>`, `data-id="${m.id}"`)}${fim}</div></details>`;
     const [pendentes, aprovados, recusados] = ["pendente", "aprovado", "recusado"].map(grupo);
-    const link = location.origin + location.pathname;
-    const texto = encodeURIComponent(`Faça seu cadastro para ver os jogos do nosso bolão da Mega da Virada: ${link}`);
-    return `${aviso()}<section class="bloco"><h2>Esperando você aprovar (${pendentes.length})</h2>
-      ${pendentes.map((m) => linha(m, botao(m, "aprovar", "Aprovar") + botao(m, "recusar", "Recusar", "leve"))).join("") || `<p class="nota">Ninguém esperando agora.</p>`}
+    const texto = encodeURIComponent(`Faça seu cadastro para ver os jogos do nosso bolão da Mega da Virada: ${location.origin}${location.pathname}`);
+    return `${total()}
+      <section class="bloco"><h2>Esperando você (${pendentes.length})</h2>
+      ${pendentes.length ? `<div class="pessoas">${pendentes.map((m) => aprovar(m,
+        `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="recusar">Recusar</button>`)).join("")}</div>`
+        : `<p class="nota">Ninguém esperando agora. Mande o link para o pessoal se cadastrar.</p>`}
       <a class="botao leve" href="https://wa.me/?text=${texto}" target="_blank" rel="noopener">Mandar o link no WhatsApp</a></section>
       <section class="bloco"><h2>Aprovados (${aprovados.length})</h2>
-      ${aprovados.map((m) => linha(m, botao(m, "remover", "Remover", "leve"), novaSenha(m))).join("") || `<p class="nota">Ninguém aprovado ainda.</p>`}</section>
-      ${recusados.length ? `<section class="bloco"><h2>Recusados (${recusados.length})</h2>
-      ${recusados.map((m) => linha(m, botao(m, "aprovar", "Aprovar", "leve") + botao(m, "remover", "Remover", "leve"))).join("")}</section>` : ""}
-      <section class="bloco">${r.membros.filter((m) => m.papel === "adm").map(novaSenha).join("")}</section>`;
+      ${aprovados.length ? `<p class="nota">Toque em uma pessoa para mudar o valor ou a senha. Só você vê quanto cada um pagou.</p>
+        <div class="pessoas">${aprovados.map((m) => conta(m, nome(m), remover(m))).join("")}</div>` : `<p class="nota">Ninguém aprovado ainda.</p>`}</section>
+      ${recusados.length ? `<section class="bloco"><h2>Recusados (${recusados.length})</h2><div class="pessoas">${recusados.map((m) => aprovar(m, remover(m))).join("")}</div></section>` : ""}
+      <section class="bloco"><div class="pessoas">${r.membros.filter((m) => m.papel === "adm").map((m) =>
+        conta(m, `<span class="nome">Minha conta<small>${esc(m.nome)}</small></span>`)).join("")}</div></section>`;
   },
 };
 
 // ---------------------------------------------------------------- montagem
-function cabecalho(aba) {
-  const { eu, resultado } = estado;
-  if (!eu) return `<h1>Bolão da Virada</h1><p class="sub">Os números que jogamos na Mega da Virada</p>`;
-  const adm = eu.papel === "adm";
-  const abas = { adm: "Lançar", membros: `Membros${estado.pendentes ? ` (${estado.pendentes})` : ""}`, resultado: "Resultado", jogos: "Ver jogos" };
-  return `<div class="linha"><div><h1>Bolão da Virada</h1><p class="sub">${resultado ? "Sorteio de 31 de dezembro" : "O sorteio é em 31 de dezembro"}</p></div>
-    <button class="sair mini" data-acao="sair">Sair</button></div>
-    ${resultado && aba === "jogos" ? `<div class="sorteio"><b>Números sorteados</b>${bolas(resultado)}</div>` : ""}
-    ${adm ? `<nav class="abas">${Object.entries(abas).map(([k, v]) =>
-      `<a href="#${k}"${k === aba || (k === "adm" && aba === "corrigir") ? ' aria-current="page"' : ""}>${v}</a>`).join("")}</nav>` : ""}`;
-}
+const ABAS = {
+  adm: ["Lançar", '<path d="M12 5v14M5 12h14"/>'],
+  membros: ["Membros", '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.4-3.6 3-5.5 6.5-5.500s6.1 1.9 6.5 5.500M16 4.800a3.5 3.5 0 0 1 0 6.400M18.5 15c1.8.9 2.8 2.6 3 5"/>'],
+  resultado: ["Resultado", '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H3.500c0 3 1.2 4.5 3.7 4.700M17 6h3.500c0 3-1.2 4.5-3.7 4.700M12 14v4M8 20h8"/>'],
+  jogos: ["Ver jogos", '<circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>'],
+};
+const cabecalho = () => (estado.eu ? `<h1>Bolão da Virada</h1><button class="texto" data-acao="sair">Sair</button>` : "");
+const abas = (atual) => `<nav class="abas" aria-label="Área do adm"><div>${Object.entries(ABAS).map(([k, [nome, icone]]) =>
+  `<a href="#${k}"${k === atual || (k === "adm" && atual === "corrigir") ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icone}</svg>${nome}${
+    k === "membros" && estado.pendentes ? `<b aria-label="${estado.pendentes} esperando">${estado.pendentes}</b>` : ""}</a>`).join("")}</div></nav>`;
 
+const toast = document.getElementById("toast");
+let some;
+function avisar(texto) {
+  toast.textContent = texto;
+  toast.classList.add("aberto");
+  clearTimeout(some);
+  some = setTimeout(() => toast.classList.remove("aberto"), 3500);
+}
 function falhou(erro) {
-  tela.innerHTML = `<section class="bloco"><p class="aviso erro">${esc(erro)}</p><button data-acao="atualizar">Tentar de novo</button></section>`;
+  tela.innerHTML = `<section class="caixa bloco"><p class="aviso">${esc(erro)}</p><button data-acao="atualizar">Tentar de novo</button></section>`;
 }
 async function mostrar() {
   const minha = ++vez;
   clearTimeout(espera);
+  if (!URL_DO_BANCO) { tela.innerHTML = fora.fechado(); return; }
   if (sessao.token) {
     const r = await comToken("ver");
     if (minha !== vez) return;
@@ -214,8 +241,12 @@ async function mostrar() {
     if (minha !== vez) return;
     if (!sessao.token) return mostrar();
   }
-  topo.innerHTML = cabecalho(aba);
+  const doAdm = estado.eu?.papel === "adm";
+  topo.innerHTML = cabecalho();
   tela.innerHTML = html;
+  document.querySelector(".abas")?.remove();
+  if (doAdm) tela.insertAdjacentHTML("afterend", abas(aba));
+  document.body.classList.toggle("com-abas", doAdm);
 }
 
 function irPara(hash) {
@@ -232,7 +263,7 @@ async function entrarCom(funcao, f) {
 async function salvar(funcao, dados, mensagem, destino) {
   const r = await comToken(funcao, dados);
   if (r.sair) { mostrar(); return r; }
-  if (!r.erro) { recado = mensagem; destino ? irPara(destino) : mostrar(); }
+  if (!r.erro) { avisar(mensagem); destino ? irPara(destino) : mostrar(); }
   return r;
 }
 const enviar = {
@@ -253,27 +284,32 @@ const enviar = {
     return r.erro ? { erro: `O jogo ${r.erro}.` }
       : salvar("corrigir", { id: Number(f.dataset.id), dezenas: r.dezenas }, "Jogo corrigido.", "#adm");
   },
+  aprovar: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "aprovar", senha: null, valor: Number(f.elements.valor.value) }, "Aprovado. A pessoa já vê os jogos."),
+  valor: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "valor", senha: null, valor: Number(f.elements.valor.value) }, "Valor salvo."),
   resultado: (f) => {
     const r = lerDezenas(f.elements.dezenas.value, 6, 6);
     return r.erro ? { erro: `O resultado: ${r.erro}.` } : salvar("resultado", { dezenas: r.dezenas }, "Resultado salvo. Todo mundo já vê os acertos.");
   },
-  senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value }, "Senha trocada."),
+  senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value, valor: null }, "Senha trocada."),
 };
 const clicar = {
-  testar: async (b) => { sessao.token = (await banco("entrar", { usuario: b.dataset.usuario, senha: SENHA_DE_TESTE })).token || null; irPara("#adm"); },
-  recomecar: () => { localStorage.removeItem("bolao_teste2"); sessao.token = null; location.replace(location.pathname); },
+  "mostrar-senha": (b) => {
+    const i = b.parentElement.querySelector("input"), ver = i.type === "password";
+    i.type = ver ? "text" : "password"; b.textContent = ver ? "Esconder" : "Mostrar";
+  },
+  modo: (b) => { colando = b.dataset.modo === "colar"; mostrar(); },
   atualizar: () => mostrar(),
   sair: async () => { await comToken("sair"); sessao.token = null; irPara("#entrar"); },
   "apagar-jogo": (b) => salvar("apagar_jogo", { id: Number(b.dataset.id) }, "Jogo apagado."),
   "apagar-resultado": () => salvar("resultado", { dezenas: null }, "Resultado apagado."),
   "apagar-foto": (b) => salvar("foto_apagar", { id: Number(b.dataset.id) }, "Foto apagada."),
-  membro: (b) => salvar("membro", { id: Number(b.dataset.id), acao: b.dataset.fazer, senha: null },
-    { aprovar: "Aprovado. A pessoa já vê os jogos.", recusar: "Cadastro recusado.", remover: "Pessoa removida." }[b.dataset.fazer]),
+  membro: (b) => salvar("membro", { id: Number(b.dataset.id), acao: b.dataset.fazer, senha: null, valor: null },
+    { recusar: "Cadastro recusado.", remover: "Pessoa removida." }[b.dataset.fazer]),
 };
 
 document.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const f = e.target, botao = f.querySelector("button"), onde = f.querySelector(".aviso");
+  const f = e.target, botao = f.querySelector("button:not([type=button])"), onde = f.querySelector(".aviso");
   if (botao.disabled) return;
   botao.disabled = true; onde.textContent = "";
   const r = await enviar[f.dataset.acao](f);
@@ -292,7 +328,7 @@ document.addEventListener("click", async (e) => {
   b.disabled = true;
   const r = await clicar[b.dataset.acao](b);
   b.disabled = false;
-  if (r?.erro && b.isConnected) b.insertAdjacentHTML("afterend", `<p class="aviso erro" role="alert">${esc(r.erro)}</p>`);
+  if (r?.erro && b.isConnected) b.insertAdjacentHTML("afterend", `<p class="aviso" role="alert">${esc(r.erro)}</p>`);
 });
 document.addEventListener("change", async (e) => {
   if (e.target.name === "n") {
@@ -341,13 +377,10 @@ document.addEventListener("toggle", async (e) => {
       div.append(img);
     } else div.textContent = r.erro || "Foto não disponível.";
     if (estado.eu?.papel === "adm" && location.hash !== "#jogos")
-      div.insertAdjacentHTML("beforeend", `<p class="acoes"><button class="leve mini" data-acao="apagar-foto" data-id="${id}" data-confirma>Apagar foto</button></p>`);
+      div.insertAdjacentHTML("beforeend", `<p class="acoes"><button class="texto" data-acao="apagar-foto" data-id="${id}" data-confirma>Apagar foto</button></p>`);
     caixa.append(div);
   }
 }, true);
 
-if (TESTE) document.body.insertAdjacentHTML("afterbegin", `<div class="faixa"><div class="miolo"><b>Versão de teste.</b>
-  Os números e nomes são inventados e tudo fica só neste aparelho. Não use uma senha sua.
-  <button data-acao="recomecar" data-confirma>Recomeçar o teste</button></div></div>`);
 addEventListener("hashchange", () => { scrollTo(0, 0); mostrar(); });
 mostrar();

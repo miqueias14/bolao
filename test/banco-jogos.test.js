@@ -19,7 +19,7 @@ test("quem não é adm não consegue nenhuma ação de adm", async () => {
   const bia = await idDe(b, adm, "bia");
   for (const token of [await membro(b, adm), "token-inventado", null]) {
     for (const [fn, args] of [
-      ["bolao_membros", {}], ["bolao_membro", { id: bia, acao: "aprovar", senha: null }],
+      ["bolao_membros", {}], ["bolao_membro", { id: bia, acao: "aprovar", senha: null, valor: 60 }],
       ["bolao_lancar", { jogos: "[[1,2,3,4,5,6]]" }], ["bolao_corrigir", { id: jogo, dezenas: [1, 2, 3, 4, 5, 6] }],
       ["bolao_apagar_jogo", { id: jogo }], ["bolao_resultado", { dezenas: [1, 2, 3, 4, 5, 6] }],
       ["bolao_foto_salvar", { dados: "data:image/jpeg;base64,AAAA" }], ["bolao_foto_apagar", { id: 1 }],
