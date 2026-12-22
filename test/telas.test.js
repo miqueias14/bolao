@@ -263,13 +263,31 @@ test("lê vários prints do carrinho da Caixa, junta as linhas e pula os repetid
   }, jogos).then((d) => ({ name: `${jogos.length}.png`, mimeType: "image/png", buffer: Buffer.from(d, "base64") }));
   const A = ["05 - 08 - 22 - 24", "- 40 - 47"], B = ["05 - 09 - 25 - 44", "- 48 - 59"], C = ["03 - 16 - 24 - 31", "- 43 - 56"];
   await p.locator("[data-ocr]").setInputFiles([await print([A, B]), await print([A, C, ["10 - 20 - 30 - 41"]])]);
+  const lendo = p.getByRole("dialog", { name: "Lendo os jogos" });
+  await lendo.getByText("Imagem 1 de 2").waitFor();
+  await foto(p, "lendo");
+  await lendo.getByText("Imagem 2 de 2").waitFor({ timeout: 45000 });
+  await lendo.getByText("2 jogos encontrados").waitFor();
+  await foto(p, "lendo-2");
   await p.getByText("2 jogos novos na lista e 2 repetidos pulados").waitFor({ timeout: 45000 });
   assert.equal(await p.getByLabel("Um jogo por linha").inputValue(), "05 08 22 24 40 47\n03 16 24 31 43 56");
   await p.getByText("1 jogo cortado").waitFor();
+  assert.equal(await lendo.count(), 0);
   await foto(p, "prints");
   p.once("dialog", (d) => d.accept());
   await p.getByRole("button", { name: "Salvar jogos" }).click();
   await p.locator('[data-jogo="3,16,24,31,43,56"]').waitFor();
+});
+test("parar a leitura fecha o carregamento e mantém a tela de lançar", async () => {
+  const token = await criarAdm(b), p = await celular(token);
+  await p.getByLabel("Um jogo por linha").waitFor();
+  const png = Buffer.from(await p.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]), "base64");
+  const img = { name: "a.png", mimeType: "image/png", buffer: png };
+  await p.locator("[data-ocr]").setInputFiles(Array(30).fill(img));
+  await p.getByRole("button", { name: "Parar leitura" }).click();
+  await p.getByRole("dialog").waitFor({ state: "detached" });
+  await p.getByText("Leitura parada").waitFor();
+  assert.equal(await p.locator("[data-ocr]").isEnabled(), true);
 });
 test("foto lida localmente, importação, filtros e consulta por concurso",async()=>{
   const token=await criarAdm(b);

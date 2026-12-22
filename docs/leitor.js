@@ -111,14 +111,14 @@ async function conferir(leitor, tela, jogos) {
   });
 }
 
-// Lê as imagens uma a uma. "aoAvancar" recebe (atual, total).
+// Lê as imagens uma a uma. "aoAvancar" recebe (atual, total, jogos lidos) e pode devolver false para parar.
 export async function lerImagens(arquivos, aoAvancar = () => {}) {
   const leitor = await abrirLeitor();
   const lidos = [], falhas = [];
   let cortados = 0;
   try {
     for (const [i, arquivo] of arquivos.entries()) {
-      aoAvancar(i + 1, arquivos.length);
+      if (aoAvancar(i + 1, arquivos.length, lidos.length) === false) break;
       try {
         const foto = await createImageBitmap(arquivo);
         const escala = Math.min(2, 3200 / Math.max(foto.width, foto.height));

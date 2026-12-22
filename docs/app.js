@@ -1,7 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=11";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=11";
-import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=11";
-import { lerImagens, novosJogos } from "./leitor.js?v=11";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=12";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=12";
+import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=12";
+import { lerImagens, novosJogos } from "./leitor.js?v=12";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -540,17 +540,51 @@ document.addEventListener("input",e=>{
     }
   }
 });
+// Cobre a tela durante a leitura, mostra o andamento e deixa parar.
+function abrirCarga(total) {
+  const d = document.createElement("dialog");
+  d.className = "carga";
+  d.setAttribute("aria-labelledby", "lendo");
+  d.innerHTML = `<h2 class="marca" id="lendo">Lendo os jogos</h2>
+    <ul class="dezenas" aria-hidden="true">${"<li></li>".repeat(6)}</ul>
+    <div class="andamento" role="status"><p data-imagem>Preparando o leitor</p><p data-achados></p></div>
+    <progress max="${total}" value="0" aria-label="Imagens lidas"></progress>
+    <p>Leva uns 10 segundos por imagem. Deixe esta tela aberta.</p>
+    <button type="button" class="botao leve">Parar leitura</button>`;
+  let parou = false, acesa;
+  const botao = d.querySelector("button");
+  const parar = () => { parou = true; botao.disabled = true; botao.textContent = "Parando…"; };
+  botao.onclick = parar;
+  d.oncancel = (e) => { e.preventDefault(); parar(); };
+  document.body.append(d);
+  d.showModal();
+  // Evita que o celular apague a tela no meio da leitura, onde o navegador permite.
+  navigator.wakeLock?.request("screen").then((w) => { acesa = w; if (!d.isConnected) w.release(); }).catch(() => {});
+  return {
+    parou: () => parou,
+    fechar() { d.remove(); acesa?.release(); },
+    avancar(n, _, achados) {
+      if (parou) return false;
+      d.querySelector("[data-imagem]").textContent = `Imagem ${n} de ${total}`;
+      d.querySelector("[data-achados]").textContent = achados ? plural(achados, "jogo encontrado", "jogos encontrados") : "";
+      d.querySelector("progress").value = n - 1;
+    },
+  };
+}
 // Põe na lista só os jogos novos e conta o que aconteceu com cada print.
 async function lerPrints(arquivos, texto, info) {
-  const { lidos, cortados, falhas } = await lerImagens(arquivos, (n, total) => {
-    info.textContent = total > 1 ? `Lendo imagem ${n} de ${total}. Não feche esta tela.` : "Lendo a imagem. Leva alguns segundos.";
-  });
-  if (!lidos.length) return "Não achei nenhum jogo. Tente um print mais nítido, com os números inteiros na tela.";
+  info.textContent = "";
+  const carga = abrirCarga(arquivos.length);
+  let r;
+  try { r = await lerImagens(arquivos, carga.avancar); } finally { carga.fechar(); }
+  const { lidos, cortados, falhas } = r;
+  if (!lidos.length) return carga.parou() ? "Leitura parada. Nenhum jogo entrou na lista." : "Não achei nenhum jogo. Tente um print mais nítido, com os números inteiros na tela.";
   const { novos, repetidos, conferir } = novosJogos(lidos, [...estado.jogos.map((j) => j.dezenas), ...lerJogos(texto.value).jogos]);
   const linha = (ds) => ds.map(dois).join(" ");
   if (novos.length) texto.form.dataset.fotoLida = "sim";
   texto.value = [texto.value.trim(), ...novos.map(linha)].filter(Boolean).join("\n");
-  return [`${plural(novos.length, "jogo novo", "jogos novos")} na lista${repetidos ? ` e ${plural(repetidos, "repetido pulado", "repetidos pulados")}` : ""}.`,
+  return [carga.parou() && "Leitura parada. Ficaram só os prints já lidos.",
+    `${plural(novos.length, "jogo novo", "jogos novos")} na lista${repetidos ? ` e ${plural(repetidos, "repetido pulado", "repetidos pulados")}` : ""}.`,
     cortados && `${plural(cortados, "jogo cortado ou ilegível ficou", "jogos cortados ou ilegíveis ficaram")} de fora. Veja se aparece inteiro em outro print.`,
     falhas.length && `Não achei jogos em: ${falhas.join(", ")}.`,
     conferir.length && `Confira com atenção, a leitura ficou em dúvida:\n${conferir.map(linha).join("\n")}`,
