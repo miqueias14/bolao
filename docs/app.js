@@ -1,7 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=12";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=12";
-import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=12";
-import { lerImagens, novosJogos } from "./leitor.js?v=12";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=13";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=13";
+import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=13";
+import { lerImagens, novosJogos } from "./leitor.js?v=13";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -578,17 +578,36 @@ async function lerPrints(arquivos, texto, info) {
   let r;
   try { r = await lerImagens(arquivos, carga.avancar); } finally { carga.fechar(); }
   const { lidos, cortados, falhas } = r;
-  if (!lidos.length) return carga.parou() ? "Leitura parada. Nenhum jogo entrou na lista." : "Não achei nenhum jogo. Tente um print mais nítido, com os números inteiros na tela.";
   const { novos, repetidos, conferir } = novosJogos(lidos, [...estado.jogos.map((j) => j.dezenas), ...lerJogos(texto.value).jogos]);
   const linha = (ds) => ds.map(dois).join(" ");
   if (novos.length) texto.form.dataset.fotoLida = "sim";
   texto.value = [texto.value.trim(), ...novos.map(linha)].filter(Boolean).join("\n");
-  return [carga.parou() && "Leitura parada. Ficaram só os prints já lidos.",
-    `${plural(novos.length, "jogo novo", "jogos novos")} na lista${repetidos ? ` e ${plural(repetidos, "repetido pulado", "repetidos pulados")}` : ""}.`,
+  const naLista = lerJogos(texto.value).jogos.length;
+  const titulo = novos.length ? `${plural(novos.length, "jogo novo", "jogos novos")} na lista`
+    : carga.parou() ? "Leitura parada" : lidos.length ? "Nenhum jogo novo" : "Não achei nenhum jogo";
+  const partes = [
+    carga.parou() && (lidos.length ? "Você parou a leitura. Ficaram só as imagens já lidas." : "Nenhum jogo entrou na lista."),
+    repetidos && `${plural(repetidos, "repetido pulado", "repetidos pulados")}, porque já estava${repetidos > 1 ? "m" : ""} no bolão ou na lista.`,
     cortados && `${plural(cortados, "jogo cortado ou ilegível ficou", "jogos cortados ou ilegíveis ficaram")} de fora. Veja se aparece inteiro em outro print.`,
-    falhas.length && `Não achei jogos em: ${falhas.join(", ")}.`,
+    falhas.length && `Não achei jogos em: ${falhas.join(", ")}. Tente um print mais nítido, com os números inteiros na tela.`,
     conferir.length && `Confira com atenção, a leitura ficou em dúvida:\n${conferir.map(linha).join("\n")}`,
-    novos.length && "Compare os números e a quantidade com o original antes de salvar."].filter(Boolean).join("\n");
+    naLista && `A lista tem ${plural(naLista, "jogo ainda não salvo", "jogos ainda não salvos")}. Compare com o original e toque em Salvar jogos.`,
+  ].filter(Boolean);
+  info.textContent = [`${titulo}.`, ...partes].join("\n");
+  return [titulo, partes];
+}
+// Mostra o resultado da leitura no meio da tela. O mesmo texto fica abaixo da lista.
+function avisarLeitura([titulo, partes]) {
+  const d = document.createElement("dialog");
+  d.className = "aviso";
+  d.setAttribute("aria-labelledby", "aviso-titulo");
+  d.innerHTML = `<h2 id="aviso-titulo">${esc(titulo)}</h2>${partes.map((t) => `<p>${esc(t)}</p>`).join("")}
+    <div class="escolhas"><button type="button" data-ok>OK</button><button type="button" class="leve" data-outra>Colocar outra imagem</button></div>`;
+  d.onclose = () => d.remove();
+  d.querySelector("[data-ok]").onclick = () => d.close();
+  d.querySelector("[data-outra]").onclick = () => { d.close(); tela.querySelector("[data-ocr]")?.click(); };
+  document.body.append(d);
+  d.showModal();
 }
 document.addEventListener("change",async e=>{
   const i=e.target;
@@ -596,8 +615,9 @@ document.addEventListener("change",async e=>{
   const texto=tela.querySelector("#lista"),info=tela.querySelector("#leitura");
   info.textContent="Lendo arquivo…";
   i.disabled=true;
+  let aviso;
   try{
-    if("ocr" in i.dataset){info.textContent=await lerPrints([...i.files],texto,info);return;}
+    if("ocr" in i.dataset){aviso=await lerPrints([...i.files],texto,info);return;}
     let linhas=await i.files[0].text();
     if(i.files[0].name.toLowerCase().endsWith(".json")){
       linhas=JSON.parse(linhas).jogos.map(j=>j.dezenas.join(" ")).join("\n");
@@ -605,8 +625,11 @@ document.addEventListener("change",async e=>{
     if(!linhas.trim())throw Error();
     texto.value=[texto.value.trim(),linhas.trim()].filter(Boolean).join("\n");
     info.textContent="Confira cada dezena e compare a quantidade de jogos com o original antes de salvar.";
-  }catch{info.textContent="Não consegui ler. Tente de novo ou cole os jogos.";}
-  finally{i.disabled=false;i.value="";}
+  }catch{
+    info.textContent="Não consegui ler. Tente de novo ou cole os jogos.";
+    if("ocr" in i.dataset)aviso=["Não consegui ler",["Confira a internet e tente de novo, ou cole os jogos na lista."]];
+  }
+  finally{i.disabled=false;i.value="";if(aviso)avisarLeitura(aviso);}
 });
 setInterval(()=>{
   const t=tela.querySelector("[data-tempo]");

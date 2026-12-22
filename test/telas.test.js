@@ -269,11 +269,25 @@ test("lê vários prints do carrinho da Caixa, junta as linhas e pula os repetid
   await lendo.getByText("Imagem 2 de 2").waitFor({ timeout: 45000 });
   await lendo.getByText("2 jogos encontrados").waitFor();
   await foto(p, "lendo-2");
-  await p.getByText("2 jogos novos na lista e 2 repetidos pulados").waitFor({ timeout: 45000 });
+  const novos = p.getByRole("dialog", { name: "2 jogos novos na lista" });
+  await novos.waitFor({ timeout: 45000 });
+  await novos.getByText("2 repetidos pulados").waitFor();
+  await novos.getByText("1 jogo cortado").waitFor();
+  await novos.getByText("2 jogos ainda não salvos").waitFor();
   assert.equal(await p.getByLabel("Um jogo por linha").inputValue(), "05 08 22 24 40 47\n03 16 24 31 43 56");
-  await p.getByText("1 jogo cortado").waitFor();
   assert.equal(await lendo.count(), 0);
   await foto(p, "prints");
+  // "Colocar outra imagem" abre a escolha de imagens e mantém a lista.
+  const escolha = p.waitForEvent("filechooser");
+  await novos.getByRole("button", { name: "Colocar outra imagem" }).click();
+  await (await escolha).setFiles([await print([A, B])]);
+  const nenhum = p.getByRole("dialog", { name: "Nenhum jogo novo" });
+  await nenhum.waitFor({ timeout: 45000 });
+  await nenhum.getByText("2 repetidos pulados").waitFor();
+  await foto(p, "nenhum-novo");
+  await nenhum.getByRole("button", { name: "OK" }).click();
+  assert.equal(await p.getByRole("dialog").count(), 0);
+  assert.equal(await p.getByLabel("Um jogo por linha").inputValue(), "05 08 22 24 40 47\n03 16 24 31 43 56");
   p.once("dialog", (d) => d.accept());
   await p.getByRole("button", { name: "Salvar jogos" }).click();
   await p.locator('[data-jogo="3,16,24,31,43,56"]').waitFor();
@@ -285,8 +299,10 @@ test("parar a leitura fecha o carregamento e mantém a tela de lançar", async (
   const img = { name: "a.png", mimeType: "image/png", buffer: png };
   await p.locator("[data-ocr]").setInputFiles(Array(30).fill(img));
   await p.getByRole("button", { name: "Parar leitura" }).click();
-  await p.getByRole("dialog").waitFor({ state: "detached" });
-  await p.getByText("Leitura parada").waitFor();
+  const aviso = p.getByRole("dialog", { name: "Leitura parada" });
+  await aviso.waitFor();
+  await aviso.getByRole("button", { name: "OK" }).click();
+  assert.equal(await p.getByRole("dialog").count(), 0);
   assert.equal(await p.locator("[data-ocr]").isEnabled(), true);
 });
 test("foto lida localmente, importação, filtros e consulta por concurso",async()=>{
@@ -305,6 +321,7 @@ test("foto lida localmente, importação, filtros e consulta por concurso",async
   await p.locator("[data-ocr]").setInputFiles({name:"bilhete.png",mimeType:"image/png",buffer:Buffer.from(imagem,"base64")});
   await p.waitForFunction(()=>document.querySelector("#lista").value.length>0,null,{timeout:45000});
   assert.match(await p.locator("#lista").inputValue(),/04\s+11\s+23\s+35\s+47\s+58/);
+  await p.getByRole("dialog",{name:"1 jogo novo na lista"}).getByRole("button",{name:"OK"}).click();
   await p.locator("[data-importar]").setInputFiles({name:"teste.csv",mimeType:"text/csv",buffer:Buffer.from("1;2;3;4;5;6")});
   await p.waitForFunction(()=>document.querySelector("#lista").value.includes(";"));
   p.once("dialog",d=>d.accept());
