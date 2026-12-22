@@ -115,6 +115,67 @@ test("adm corrige um valor e anota o próprio", async () => {
   assert.deepEqual([r.total, r.participantes], [260, 2]);
 });
 
+// ---- outros adms
+async function comOutroAdm() {
+  const chefe = await criarAdm(b);
+  await mudar(b, chefe, "chefe", "valor", { valor: 500 });
+  const ana = await membro(b, chefe);
+  assert.deepEqual(await mudar(b, chefe, "ana", "promover"), {});
+  return { chefe, ana, idChefe: await idDe(b, chefe, "chefe") };
+}
+test("o principal torna um membro adm, e ele passa a ter as funções de adm", async () => {
+  const { ana } = await comOutroAdm();
+  await cadastrar(b, "Bia", "bia");
+  assert.deepEqual(await mudar(b, ana, "bia", "aprovar"), {});
+  assert.equal((await b.chamar("bolao_lancar", { token: ana, jogos: "[[1,2,3,4,5,6]]" })).salvos, 1);
+  assert.deepEqual(await b.chamar("bolao_resultado", { token: ana, dezenas: [1, 2, 3, 4, 5, 6] }), {});
+  assert.equal((await ver(ana)).eu.papel, "adm");
+});
+test("o outro adm não recebe nada do principal: nem na lista, nem na soma", async () => {
+  const { chefe, ana } = await comOutroAdm();
+  const lista = await b.chamar("bolao_membros", { token: ana });
+  assert.deepEqual(lista.membros.map((m) => m.usuario), ["ana"]);
+  const r = await ver(ana);
+  assert.deepEqual([r.total, r.participantes], [60, 1]);
+  assert.equal(r.eu.principal, false);
+  assert.equal((await ver(chefe)).total, 560);
+});
+test("o outro adm não consegue mexer no principal, nem sabendo o número dele", async () => {
+  const { chefe, ana, idChefe } = await comOutroAdm();
+  for (const acao of ["remover", "senha", "valor", "recusar", "aprovar", "rebaixar", "promover"])
+    assert.match((await b.chamar("bolao_membro", { token: ana, id: idChefe, acao, senha: "tomeiconta", valor: 60 })).erro, /não está mais na lista/, acao);
+  const r = await ver(chefe);
+  assert.equal(r.eu.principal, true);
+  assert.equal(r.total, 560);
+});
+test("só o principal nomeia, tira ou altera outros adms", async () => {
+  const { chefe, ana } = await comOutroAdm();
+  for (const u of ["bia", "caio"]) { await cadastrar(b, u, u); await mudar(b, chefe, u, "aprovar"); }
+  await mudar(b, chefe, "caio", "promover");
+  assert.match((await mudar(b, ana, "bia", "promover")).erro, /principal/);
+  for (const acao of ["rebaixar", "remover", "recusar", "senha", "valor"])
+    assert.match((await mudar(b, ana, "caio", acao, { senha: "tomeiconta", valor: 60 })).erro, /principal/, acao);
+  assert.deepEqual(await mudar(b, ana, "ana", "senha", { senha: "minhanova" }), {});
+  assert.match((await mudar(b, ana, "ana", "remover")).erro, /principal/);
+});
+test("quem deixa de ser adm volta a ser membro na hora", async () => {
+  const { chefe, ana } = await comOutroAdm();
+  await mudar(b, chefe, "ana", "rebaixar");
+  assert.ok((await b.chamar("bolao_membros", { token: ana })).erro);
+  const r = await ver(ana);
+  assert.deepEqual([r.eu.papel, r.total], ["membro", undefined]);
+});
+test("não torna adm quem ainda não foi aprovado", async () => {
+  const chefe = await criarAdm(b);
+  await cadastrar(b);
+  assert.match((await mudar(b, chefe, "ana", "promover")).erro, /aprove/i);
+});
+test("recusar ou remover um adm tira os poderes dele", async () => {
+  const { chefe, ana } = await comOutroAdm();
+  await mudar(b, chefe, "ana", "recusar");
+  assert.ok((await b.chamar("bolao_membros", { token: ana })).erro);
+});
+
 // ---- telefone
 test("telefone é guardado só com DDD e número, e só o adm recebe", async () => {
   const adm = await criarAdm(b);

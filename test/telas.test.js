@@ -192,6 +192,29 @@ test("adm muda o valor de um membro, a senha dele e anota o próprio valor", asy
   await p.getByRole("button", { name: "Salvar valor" }).last().click();
   await p.locator("[data-total]", { hasText: "360" }).waitFor();
 });
+test("principal nomeia outro adm, que entra na área do adm sem ver o principal", async () => {
+  const adm = await criarAdm(b);
+  const ana = await membro(b, adm);
+  await b.chamar("bolao_cadastrar", { nome: "Bia Lima", usuario: "bia", senha: "segredo1", telefone: "85977776666" });
+  const p = await celular(adm, "#membros");
+  await p.getByText("Ana Souza").click();
+  await p.getByRole("button", { name: "Tornar adm" }).click();
+  await p.getByRole("button", { name: "Confirmar" }).click();
+  await p.getByText("Agora essa pessoa também é adm").waitFor();
+  await p.getByText("Ana Souza").click();
+  await p.getByRole("button", { name: "Tirar de adm" }).waitFor();
+  await foto(p, "principal");
+  const a = await celular(ana, "#membros");
+  await a.getByText("Bia Lima").waitFor();
+  assert.equal(await a.getByText("Chefe").count(), 0);
+  await a.getByRole("button", { name: "Aprovar" }).click();
+  await a.getByText("Aprovados (1)").waitFor();
+  await a.getByText("Bia Lima").click();
+  await a.getByRole("button", { name: "Remover" }).waitFor();
+  assert.equal(await a.getByRole("button", { name: /Tornar adm|Tirar de adm/ }).count(), 0);
+  await a.getByText("Minha conta").waitFor();
+  await foto(a, "outro-adm");
+});
 test("a senha pode ser mostrada para conferir", async () => {
   await criarAdm(b);
   const p = await celular();

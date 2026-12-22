@@ -1,6 +1,6 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=6";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=6";
-import { quandoSera } from "./sorteio.js?v=6";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=7";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=7";
+import { quandoSera } from "./sorteio.js?v=7";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -168,13 +168,19 @@ const dentro = {
   membros: async () => {
     const r = await comToken("membros");
     if (r.erro) return `<p class="aviso">${esc(r.erro)}</p>`;
-    const grupo = (s) => r.membros.filter((m) => m.papel !== "adm" && m.situacao === s);
-    const nome = (m) => `<span class="nome">${esc(m.nome)}<small>${esc(m.usuario)}</small></span>`;
+    const grupo = (s) => r.membros.filter((m) => !m.sou_eu && m.situacao === s);
+    const nome = (m) => `<span class="nome">${esc(m.nome)}${m.papel === "adm" ? ` <span class="selo">adm</span>` : ""}<small>${esc(m.usuario)}</small></span>`;
+    const principal = estado.eu.principal;
     const aprovar = (m, outro) => `<div class="pessoa"><div class="quem">${nome(m)}${telefone(m.telefone) || ""}</div><div class="dentro">${formulario("aprovar", campoValor(60),
       `<div class="dupla"><button>Aprovar</button>${outro}</div>`, `data-id="${m.id}"`)}</div></div>`;
     const remover = (m) => `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="remover" data-confirma>Remover</button>`;
+    const cargo = (m) => (!principal ? "" : `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="${m.papel === "adm" ? "rebaixar" : "promover"}" data-confirma>${m.papel === "adm" ? "Tirar de adm" : "Tornar adm"}</button>`);
+    // Em outro adm, só o principal mexe.
+    const aprovado = (m) => (m.papel === "adm" && !principal
+      ? `<div class="pessoa"><div class="quem">${nome(m)}<span class="pago">${m.valor ? reais(m.valor) : "Sem valor"}</span></div></div>`
+      : conta(m, nome(m), `<div class="dupla">${cargo(m)}${remover(m)}</div>`));
     const conta = (m, titulo, fim = "") => `<details class="pessoa"><summary>${titulo}<span class="pago">${m.valor ? reais(m.valor) : "Sem valor"}</span></summary>
-      <div class="dentro">${m.telefone && m.papel !== "adm" ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formulario("valor", campoValor(m.valor ?? 60), `<button class="leve">Salvar valor</button>`, `data-id="${m.id}"`)}
+      <div class="dentro">${m.telefone && !m.sou_eu ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formulario("valor", campoValor(m.valor ?? 60), `<button class="leve">Salvar valor</button>`, `data-id="${m.id}"`)}
       ${formulario("senha", campo("Nova senha", "senha", 'autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
         `<button class="leve">Trocar senha</button>`, `data-id="${m.id}"`)}${fim}</div></details>`;
     const [pendentes, aprovados, recusados] = ["pendente", "aprovado", "recusado"].map(grupo);
@@ -186,10 +192,10 @@ const dentro = {
         : `<p class="nota">Ninguém esperando agora. Mande o link para o pessoal se cadastrar.</p>`}
       <a class="botao leve" href="https://wa.me/?text=${texto}" target="_blank" rel="noopener">Mandar o link no WhatsApp</a></section>
       <section class="bloco"><h2>Aprovados (${aprovados.length})</h2>
-      ${aprovados.length ? `<p class="nota">Toque em uma pessoa para mudar o valor ou a senha. Só você vê quanto cada um pagou.</p>
-        <div class="pessoas">${aprovados.map((m) => conta(m, nome(m), remover(m))).join("")}</div>` : `<p class="nota">Ninguém aprovado ainda.</p>`}</section>
+      ${aprovados.length ? `<p class="nota">Toque em uma pessoa para mudar o valor ou a senha. Só os adms veem quanto cada um pagou.</p>
+        <div class="pessoas">${aprovados.map(aprovado).join("")}</div>` : `<p class="nota">Ninguém aprovado ainda.</p>`}</section>
       ${recusados.length ? `<section class="bloco"><h2>Recusados (${recusados.length})</h2><div class="pessoas">${recusados.map((m) => aprovar(m, remover(m))).join("")}</div></section>` : ""}
-      <section class="bloco"><div class="pessoas">${r.membros.filter((m) => m.papel === "adm").map((m) =>
+      <section class="bloco"><div class="pessoas">${r.membros.filter((m) => m.sou_eu).map((m) =>
         conta(m, `<span class="nome">Minha conta<small>${esc(m.nome)}</small></span>`)).join("")}</div></section>`;
   },
 };
@@ -309,7 +315,8 @@ const clicar = {
   "apagar-resultado": () => salvar("resultado", { dezenas: null }, "Resultado apagado."),
   "apagar-foto": (b) => salvar("foto_apagar", { id: Number(b.dataset.id) }, "Foto apagada."),
   membro: (b) => salvar("membro", { id: Number(b.dataset.id), acao: b.dataset.fazer, senha: null, valor: null },
-    { recusar: "Cadastro recusado.", remover: "Pessoa removida." }[b.dataset.fazer]),
+    { recusar: "Cadastro recusado.", remover: "Pessoa removida.",
+      promover: "Agora essa pessoa também é adm.", rebaixar: "Essa pessoa voltou a ser membro." }[b.dataset.fazer]),
 };
 
 document.addEventListener("submit", async (e) => {

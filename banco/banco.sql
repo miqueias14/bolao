@@ -17,7 +17,7 @@ create table if not exists bolao.pessoas (
   nome text not null,
   usuario text not null unique,
   senha text not null,
-  papel text not null default 'membro' check (papel in ('adm', 'membro')),
+  papel text not null default 'membro' check (papel in ('adm', 'auxiliar', 'membro')),
   situacao text not null default 'pendente' check (situacao in ('pendente', 'aprovado', 'recusado')),
   criado_em timestamptz not null default now(),
   valor int,
@@ -26,7 +26,10 @@ create table if not exists bolao.pessoas (
 -- Quanto a pessoa pagou, em reais. O pagamento é por fora; aqui é só anotação.
 alter table bolao.pessoas add column if not exists valor int;
 alter table bolao.pessoas add column if not exists telefone text;
--- Só pode existir um adm.
+-- "adm" é o adm principal, a primeira conta. "auxiliar" é outro adm, nomeado por ele.
+alter table bolao.pessoas drop constraint if exists pessoas_papel_check;
+alter table bolao.pessoas add constraint pessoas_papel_check check (papel in ('adm', 'auxiliar', 'membro'));
+-- Só pode existir um principal.
 create unique index if not exists um_adm on bolao.pessoas (papel) where papel = 'adm';
 create table if not exists bolao.sessoes (
   token text primary key,
@@ -80,7 +83,7 @@ $$;
 
 create or replace function bolao.eh_adm(t text) returns boolean
 language sql stable set search_path = '' as $$
-  select coalesce((bolao.quem(t)).papel = 'adm', false)
+  select coalesce(p.papel in ('adm', 'auxiliar') and p.situacao = 'aprovado', false) from bolao.quem(t) p
 $$;
 
 create or replace function bolao.negado() returns jsonb
@@ -204,17 +207,20 @@ language plpgsql security definer set search_path = '' as $$
 declare p bolao.pessoas := bolao.quem(token); r jsonb;
 begin
   if p.id is null then return jsonb_build_object('sair', true); end if;
-  r := jsonb_build_object('eu', jsonb_build_object('nome', p.nome, 'usuario', p.usuario, 'papel', p.papel, 'situacao', p.situacao));
+  r := jsonb_build_object('eu', jsonb_build_object('nome', p.nome, 'usuario', p.usuario, 'situacao', p.situacao,
+    'papel', case when p.papel = 'membro' then 'membro' else 'adm' end, 'principal', p.papel = 'adm'));
   if p.situacao <> 'aprovado' then return r; end if;
   r := r || jsonb_build_object(
     'jogos', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'dezenas', dezenas) order by id), '[]') from bolao.jogos),
     'resultado', (select to_jsonb(resultado) from bolao.config),
     'fotos', (select coalesce(jsonb_agg(id order by id), '[]') from bolao.fotos));
-  if p.papel = 'adm' then
-    r := r || jsonb_build_object(
-    'total', (select coalesce(sum(valor), 0) from bolao.pessoas where situacao = 'aprovado'),
-    'participantes', (select count(valor) from bolao.pessoas where situacao = 'aprovado'),
-    'pendentes', (select count(*) from bolao.pessoas where situacao = 'pendente'));
+  if p.papel <> 'membro' then
+    -- O auxiliar não vê o principal, nem indiretamente pela soma.
+    r := r || (select jsonb_build_object(
+      'total', coalesce(sum(x.valor) filter (where x.situacao = 'aprovado'), 0),
+      'participantes', count(x.valor) filter (where x.situacao = 'aprovado'),
+      'pendentes', count(*) filter (where x.situacao = 'pendente'))
+      from bolao.pessoas x where p.papel = 'adm' or x.papel <> 'adm');
   end if;
   return r;
 end $$;
@@ -230,29 +236,43 @@ end $$;
 
 create or replace function public.bolao_membros(token text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
+declare eu bolao.pessoas := bolao.quem(token);
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
   return jsonb_build_object('membros', (select jsonb_agg(jsonb_build_object(
-    'id', id, 'nome', nome, 'usuario', usuario, 'papel', papel, 'situacao', situacao, 'valor', valor, 'telefone', telefone) order by nome, id) from bolao.pessoas));
+    'id', p.id, 'nome', p.nome, 'usuario', p.usuario, 'situacao', p.situacao, 'valor', p.valor, 'telefone', p.telefone,
+    'papel', case when p.papel = 'membro' then 'membro' else 'adm' end, 'sou_eu', p.id = eu.id) order by p.nome, p.id)
+    from bolao.pessoas p where eu.papel = 'adm' or p.papel <> 'adm'));
 end $$;
 
 drop function if exists public.bolao_membro(text, bigint, text, text);
 create or replace function public.bolao_membro(token text, id bigint, acao text, senha text, valor int) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare alvo bolao.pessoas; e text;
+declare eu bolao.pessoas := bolao.quem(token); alvo bolao.pessoas; e text; proprio boolean;
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
   select * into alvo from bolao.pessoas p where p.id = bolao_membro.id;
-  if alvo.id is null then return jsonb_build_object('erro', 'Essa pessoa não está mais na lista.'); end if;
-  if alvo.papel = 'adm' and acao not in ('senha', 'valor') then return jsonb_build_object('erro', 'O adm não pode ser alterado aqui.'); end if;
+  -- Para o auxiliar, o principal não existe.
+  if alvo.id is null or (alvo.papel = 'adm' and eu.papel <> 'adm') then
+    return jsonb_build_object('erro', 'Essa pessoa não está mais na lista.');
+  end if;
+  proprio := alvo.id = eu.id and acao in ('senha', 'valor');
+  if eu.papel <> 'adm' and not proprio and (alvo.papel = 'auxiliar' or acao in ('promover', 'rebaixar')) then
+    return jsonb_build_object('erro', 'Só o adm principal pode fazer isso.');
+  end if;
+  if alvo.papel = 'adm' and not proprio then return jsonb_build_object('erro', 'O adm principal não pode ser alterado aqui.'); end if;
   if acao in ('aprovar', 'valor') and coalesce(valor, 0) not between 60 and 1000000 then
     return jsonb_build_object('erro', 'O mínimo para entrar é R$ 60. Confira o valor.');
   end if;
   case acao
     when 'aprovar' then update bolao.pessoas p set situacao = 'aprovado', valor = bolao_membro.valor where p.id = alvo.id;
     when 'valor' then update bolao.pessoas p set valor = bolao_membro.valor where p.id = alvo.id;
-    when 'recusar' then update bolao.pessoas p set situacao = 'recusado', valor = null where p.id = alvo.id;
+    when 'recusar' then update bolao.pessoas p set situacao = 'recusado', papel = 'membro', valor = null where p.id = alvo.id;
     when 'remover' then delete from bolao.pessoas p where p.id = alvo.id;
+    when 'promover' then
+      if alvo.situacao <> 'aprovado' then return jsonb_build_object('erro', 'Aprove a pessoa antes de tornar adm.'); end if;
+      update bolao.pessoas p set papel = 'auxiliar' where p.id = alvo.id;
+    when 'rebaixar' then update bolao.pessoas p set papel = 'membro' where p.id = alvo.id;
     when 'senha' then
       e := bolao.erro_na_senha(senha);
       if e is not null then return jsonb_build_object('erro', e); end if;
