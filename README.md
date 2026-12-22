@@ -13,6 +13,7 @@ Site privado de conferência dos jogos. Não registra valores, pagamentos, cotas
 ## Operação
 
 - Importe uma linha de dezenas por jogo em CSV sem cabeçalho ou TXT. O JSON exportado também permite reimportar as dezenas. A leitura de imagem usa Tesseract no navegador e pode omitir ou confundir números. Compare com o original. Só Salvar jogos envia a lista.
+- "Ler bilhete ou prints" aceita várias imagens de uma vez, inclusive prints do carrinho do app da Caixa, pula jogos repetidos e deixa de fora os cortados na borda. A leitura é feita no próprio aparelho. Confira sempre a lista antes de salvar.
 - Ao enviar comprovantes separadamente, cubra códigos e informações sensíveis. Informe os números dos jogos separados por vírgulas para associar a imagem. Fotos são visíveis aos aprovados.
 - A consulta usa a API da Caixa na abertura de Resultado após o horário configurado ou ao tocar em Consultar Caixa. Sem número de concurso ela consulta o último. A data deve coincidir. Se o serviço estiver indisponível, houver bloqueio do navegador ou adiamento, confira na Caixa e digite manualmente. Um administrador publica o resultado. A tela de jogos consulta mudanças a cada 30 segundos quando visível e sem detalhes abertos.
 - Imprimir / PDF abre a impressão do navegador. O CSV abre em planilhas. A cópia JSON da edição inclui jogos, fotos e resultado. Guarde em local privado. Não substitui o backup do Supabase. Para recuperar jogos, importe o JSON em edição aberta. As fotos e o resultado exigem reposição manual.

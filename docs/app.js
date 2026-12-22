@@ -1,6 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=10";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=10";
-import { dataBR, relogio, faixas, consultar, baixar, csv, lerFoto } from "./painel.js?v=10";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=11";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=11";
+import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=11";
+import { lerImagens, novosJogos } from "./leitor.js?v=11";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -230,7 +231,7 @@ const dentro = {
       <textarea id="lista" name="texto" required placeholder="04 11 23 35 47 58"></textarea>
       <small>Cole quantos quiser de uma vez, com 6 a 20 números cada.</small></div>`, "Salvar jogos")
       : formulario("lancar-volante", volante(), "Salvar este jogo")}
-    ${colando?`<div class="dupla"><label class="botao leve escolher">CSV / JSON<input type="file" accept=".csv,.txt,.json" data-importar></label><label class="botao leve escolher">Ler bilhete<input type="file" accept="image/*" data-ocr></label></div><small id="leitura">Revise cada linha antes de salvar. A leitura da foto é local.</small>`:""}
+    ${colando?`<div class="dupla"><label class="botao leve escolher">CSV / JSON<input type="file" accept=".csv,.txt,.json" data-importar></label><label class="botao leve escolher">Ler bilhete ou prints<input type="file" accept="image/*" multiple data-ocr></label></div><p class="nota" id="leitura" role="status">Pode escolher vários prints do carrinho da Caixa de uma vez. Confira cada linha antes de salvar.</p>`:""}
     </section>
     ${listaDeJogos(true)}
     <section class="caixa bloco"><h2>Comprovante da lotérica</h2>
@@ -539,6 +540,22 @@ document.addEventListener("input",e=>{
     }
   }
 });
+// Põe na lista só os jogos novos e conta o que aconteceu com cada print.
+async function lerPrints(arquivos, texto, info) {
+  const { lidos, cortados, falhas } = await lerImagens(arquivos, (n, total) => {
+    info.textContent = total > 1 ? `Lendo imagem ${n} de ${total}. Não feche esta tela.` : "Lendo a imagem. Leva alguns segundos.";
+  });
+  if (!lidos.length) return "Não achei nenhum jogo. Tente um print mais nítido, com os números inteiros na tela.";
+  const { novos, repetidos, conferir } = novosJogos(lidos, [...estado.jogos.map((j) => j.dezenas), ...lerJogos(texto.value).jogos]);
+  const linha = (ds) => ds.map(dois).join(" ");
+  if (novos.length) texto.form.dataset.fotoLida = "sim";
+  texto.value = [texto.value.trim(), ...novos.map(linha)].filter(Boolean).join("\n");
+  return [`${plural(novos.length, "jogo novo", "jogos novos")} na lista${repetidos ? ` e ${plural(repetidos, "repetido pulado", "repetidos pulados")}` : ""}.`,
+    cortados && `${plural(cortados, "jogo cortado ou ilegível ficou", "jogos cortados ou ilegíveis ficaram")} de fora. Veja se aparece inteiro em outro print.`,
+    falhas.length && `Não achei jogos em: ${falhas.join(", ")}.`,
+    conferir.length && `Confira com atenção, a leitura ficou em dúvida:\n${conferir.map(linha).join("\n")}`,
+    novos.length && "Compare os números e a quantidade com o original antes de salvar."].filter(Boolean).join("\n");
+}
 document.addEventListener("change",async e=>{
   const i=e.target;
   if(!i.matches("[data-importar],[data-ocr]")||!i.files.length)return;
@@ -546,15 +563,15 @@ document.addEventListener("change",async e=>{
   info.textContent="Lendo arquivo…";
   i.disabled=true;
   try{
-    let linhas="ocr" in i.dataset?await lerFoto(i.files[0]):await i.files[0].text();
+    if("ocr" in i.dataset){info.textContent=await lerPrints([...i.files],texto,info);return;}
+    let linhas=await i.files[0].text();
     if(i.files[0].name.toLowerCase().endsWith(".json")){
       linhas=JSON.parse(linhas).jogos.map(j=>j.dezenas.join(" ")).join("\n");
     }
     if(!linhas.trim())throw Error();
-    if("ocr" in i.dataset)texto.form.dataset.fotoLida="sim";
     texto.value=[texto.value.trim(),linhas.trim()].filter(Boolean).join("\n");
     info.textContent="Confira cada dezena e compare a quantidade de jogos com o original antes de salvar.";
-  }catch{info.textContent="Não consegui ler. Tente uma imagem mais nítida ou cole os jogos.";}
+  }catch{info.textContent="Não consegui ler. Tente de novo ou cole os jogos.";}
   finally{i.disabled=false;i.value="";}
 });
 setInterval(()=>{

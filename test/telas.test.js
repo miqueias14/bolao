@@ -242,6 +242,35 @@ test("sem banco ligado, avisa que ainda não abriu e não mostra dado inventado"
   await foto(p, "em-breve");
 });
 
+test("lê vários prints do carrinho da Caixa, junta as linhas e pula os repetidos", async () => {
+  const token = await criarAdm(b);
+  await lancar(token, [5, 9, 25, 44, 48, 59]);
+  const p = await celular(token);
+  await p.getByLabel("Um jogo por linha").waitFor();
+  // Imita o carrinho do app: números em duas linhas, com concurso e preço em volta.
+  const print = (jogos) => p.evaluate((jogos) => {
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = 720; c.height = 120 + jogos.length * 162;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#333"; g.font = "28px Arial"; g.fillText("15:39", 48, 50);
+    jogos.forEach(([cima, baixo], i) => {
+      const y = 140 + i * 162;
+      g.fillStyle = "#0a9d4f"; g.fillText("Concurso 3100", 28, y + 60); g.fillText("R$ 6,00", 575, y);
+      g.font = "bold 26px Arial"; g.fillText("mega da", 28, y); g.fillText("virada", 28, y + 26);
+      g.font = "28px Arial"; g.fillStyle = "#4a5568"; g.fillText(cima, 258, y); if (baixo) g.fillText(baixo, 258, y + 36);
+    });
+    return c.toDataURL().split(",")[1];
+  }, jogos).then((d) => ({ name: `${jogos.length}.png`, mimeType: "image/png", buffer: Buffer.from(d, "base64") }));
+  const A = ["05 - 08 - 22 - 24", "- 40 - 47"], B = ["05 - 09 - 25 - 44", "- 48 - 59"], C = ["03 - 16 - 24 - 31", "- 43 - 56"];
+  await p.locator("[data-ocr]").setInputFiles([await print([A, B]), await print([A, C, ["10 - 20 - 30 - 41"]])]);
+  await p.getByText("2 jogos novos na lista e 2 repetidos pulados").waitFor({ timeout: 45000 });
+  assert.equal(await p.getByLabel("Um jogo por linha").inputValue(), "05 08 22 24 40 47\n03 16 24 31 43 56");
+  await p.getByText("1 jogo cortado").waitFor();
+  await foto(p, "prints");
+  p.once("dialog", (d) => d.accept());
+  await p.getByRole("button", { name: "Salvar jogos" }).click();
+  await p.locator('[data-jogo="3,16,24,31,43,56"]').waitFor();
+});
 test("foto lida localmente, importação, filtros e consulta por concurso",async()=>{
   const token=await criarAdm(b);
   await b.chamar("bolao_gerir",{token,acao:"configurar",numero:5000,data_nova:"2090-12-31T20:00:00-03:00"});
