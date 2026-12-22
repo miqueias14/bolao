@@ -30,7 +30,7 @@ test("o banco não aceita um segundo adm nem por engano", async () => {
   await assert.rejects(b.db.exec("update bolao.pessoas set papel = 'adm' where usuario = 'ana'"), /unique/);
 });
 test("cadastro com erro não gasta a vaga do adm", async () => {
-  await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "123" });
+  await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "123", telefone: "85999991234" });
   assert.equal((await ver(await criarAdm(b))).eu.papel, "adm");
 });
 test("rodar o SQL de novo não apaga nada", async () => {
@@ -75,10 +75,10 @@ test("adm não se remove", async () => {
 });
 test("não repete usuário, mesmo com acento, espaço ou maiúscula", async () => {
   await cadastrar(b, "José", "jose");
-  assert.match((await b.chamar("bolao_cadastrar", { nome: "Outro", usuario: " JOSÉ ", senha: "segredo1" })).erro, /já existe/);
+  assert.match((await b.chamar("bolao_cadastrar", { nome: "Outro", usuario: " JOSÉ ", senha: "segredo1", telefone: "85999991234" })).erro, /já existe/);
 });
 test("recusa senha curta", async () => {
-  assert.match((await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "12345" })).erro, /6/);
+  assert.match((await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "12345", telefone: "85999991234" })).erro, /6/);
 });
 
 // ---- quanto cada um pagou
@@ -113,6 +113,22 @@ test("adm corrige um valor e anota o próprio", async () => {
   assert.ok((await mudar(b, adm, "ana", "valor", { valor: 10 })).erro);
   const r = await ver(adm);
   assert.deepEqual([r.total, r.participantes], [260, 2]);
+});
+
+// ---- telefone
+test("telefone é guardado só com DDD e número, e só o adm recebe", async () => {
+  const adm = await criarAdm(b);
+  const ana = await cadastrar(b, "Ana", "ana", "segredo1", "+55 (85) 99999-1234");
+  await mudar(b, adm, "ana", "aprovar");
+  const { membros } = await b.chamar("bolao_membros", { token: adm });
+  assert.equal(membros.find((m) => m.usuario === "ana").telefone, "85999991234");
+  assert.ok(!JSON.stringify(await ver(ana)).includes("99999"));
+});
+test("não aceita cadastro sem telefone completo com DDD", async () => {
+  for (const telefone of ["", null, "99999-1234", "0123456789", "859999912345678"]) {
+    const r = await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "segredo1", telefone });
+    assert.match(r.erro, /DDD/, String(telefone));
+  }
 });
 
 // ---- login

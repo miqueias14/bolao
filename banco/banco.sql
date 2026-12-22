@@ -20,10 +20,12 @@ create table if not exists bolao.pessoas (
   papel text not null default 'membro' check (papel in ('adm', 'membro')),
   situacao text not null default 'pendente' check (situacao in ('pendente', 'aprovado', 'recusado')),
   criado_em timestamptz not null default now(),
-  valor int
+  valor int,
+  telefone text
 );
 -- Quanto a pessoa pagou, em reais. O pagamento é por fora; aqui é só anotação.
 alter table bolao.pessoas add column if not exists valor int;
+alter table bolao.pessoas add column if not exists telefone text;
 -- Só pode existir um adm.
 create unique index if not exists um_adm on bolao.pessoas (papel) where papel = 'adm';
 create table if not exists bolao.sessoes (
@@ -101,21 +103,30 @@ language sql immutable set search_path = '' as $$
               when octet_length(s) > 72 then 'A senha ficou longa demais.' end
 $$;
 
-create or replace function bolao.criar_pessoa(nome text, usuario text, senha text, papel text, situacao text) returns jsonb
+-- Só DDD e número, sem o 55 do Brasil. Null quando não está completo.
+create or replace function bolao.arrumar_telefone(t text) returns text
+language sql immutable set search_path = '' as $$
+  select substring(regexp_replace(coalesce(t, ''), '\D', '', 'g') from '^(?:55)?([1-9][1-9][0-9]{8,9})$')
+$$;
+
+drop function if exists bolao.criar_pessoa(text, text, text, text, text);
+create or replace function bolao.criar_pessoa(nome text, usuario text, senha text, telefone text, papel text, situacao text) returns jsonb
 language plpgsql set search_path = '' as $$
 declare
   n text := trim(coalesce(nome, ''));
   u text := bolao.arrumar_usuario(usuario);
   e text := bolao.erro_na_senha(senha);
+  f text := bolao.arrumar_telefone(telefone);
   novo bigint;
 begin
   if char_length(n) not between 2 and 60 then return jsonb_build_object('erro', 'Escreva seu nome.'); end if;
+  if f is null then return jsonb_build_object('erro', 'Escreva o telefone completo, com DDD.'); end if;
   if u !~ '^[a-z0-9._-]{3,30}$' then
     return jsonb_build_object('erro', 'O usuário precisa ter de 3 a 30 letras ou números, sem símbolos.');
   end if;
   if e is not null then return jsonb_build_object('erro', e); end if;
-  insert into bolao.pessoas as p (nome, usuario, senha, papel, situacao)
-    values (n, u, extensions.crypt(senha, extensions.gen_salt('bf', 10)), papel, situacao)
+  insert into bolao.pessoas as p (nome, usuario, senha, telefone, papel, situacao)
+    values (n, u, extensions.crypt(senha, extensions.gen_salt('bf', 10)), f, papel, situacao)
     on conflict do nothing returning p.id into novo;
   if novo is null then return jsonb_build_object('erro', 'Esse usuário já existe. Escolha outro.'); end if;
   return bolao.abrir_sessao(novo);
@@ -144,18 +155,19 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- A primeira conta de todas vira o adm. As outras esperam a aprovação dele.
-create or replace function public.bolao_cadastrar(nome text, usuario text, senha text) returns jsonb
+drop function if exists public.bolao_cadastrar(text, text, text);
+create or replace function public.bolao_cadastrar(nome text, usuario text, senha text, telefone text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 begin
   -- Um cadastro por vez, para dois ao mesmo tempo não virarem adm.
   perform 1 from bolao.config for update;
   if not exists (select 1 from bolao.pessoas where papel = 'adm') then
-    return bolao.criar_pessoa(nome, usuario, senha, 'adm', 'aprovado');
+    return bolao.criar_pessoa(nome, usuario, senha, telefone, 'adm', 'aprovado');
   end if;
   if (select count(*) from bolao.pessoas where situacao = 'pendente') >= 200 then
     return jsonb_build_object('erro', 'Há cadastros demais esperando. Fale com o adm.');
   end if;
-  return bolao.criar_pessoa(nome, usuario, senha, 'membro', 'pendente');
+  return bolao.criar_pessoa(nome, usuario, senha, telefone, 'membro', 'pendente');
 end $$;
 
 create or replace function public.bolao_entrar(usuario text, senha text) returns jsonb
@@ -221,7 +233,7 @@ language plpgsql security definer set search_path = '' as $$
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
   return jsonb_build_object('membros', (select jsonb_agg(jsonb_build_object(
-    'id', id, 'nome', nome, 'usuario', usuario, 'papel', papel, 'situacao', situacao, 'valor', valor) order by nome, id) from bolao.pessoas));
+    'id', id, 'nome', nome, 'usuario', usuario, 'papel', papel, 'situacao', situacao, 'valor', valor, 'telefone', telefone) order by nome, id) from bolao.pessoas));
 end $$;
 
 drop function if exists public.bolao_membro(text, bigint, text, text);

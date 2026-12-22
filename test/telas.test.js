@@ -58,6 +58,7 @@ test("do cadastro até ver os jogos", async () => {
   const p = await celular();
   await p.getByText("A primeira conta é a do adm").waitFor();
   await p.getByLabel("Seu nome").fill("Chefe");
+  await p.getByLabel("Telefone").fill("85 98888-7777");
   await p.getByLabel("Usuário").fill("chefe");
   await p.getByLabel("Senha").fill("senha-do-adm");
   await foto(p, "primeira-conta");
@@ -76,6 +77,7 @@ test("do cadastro até ver os jogos", async () => {
   await foto(ana, "entrar");
   await ana.getByRole("link", { name: "Fazer meu cadastro" }).click();
   await ana.getByLabel("Seu nome").fill("Ana <b>Souza</b>");
+  await ana.getByLabel("Telefone").fill("(85) 99999-1234");
   await ana.getByLabel("Usuário").fill("Ana");
   await ana.getByLabel("Senha").fill("segredo1");
   await foto(ana, "cadastro");
@@ -86,6 +88,7 @@ test("do cadastro até ver os jogos", async () => {
 
   await p.getByRole("link", { name: /Membros/ }).click();
   await p.getByText("Ana <b>Souza</b>").waitFor();
+  assert.equal(await p.getByRole("link", { name: "(85) 99999-1234" }).getAttribute("href"), "https://wa.me/5585999991234");
   assert.equal(await p.getByLabel("Quanto pagou").first().inputValue(), "60");
   await p.getByLabel("Quanto pagou").first().fill("50");
   await p.getByRole("button", { name: "Aprovar" }).click();

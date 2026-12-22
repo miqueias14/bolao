@@ -36,10 +36,10 @@ export async function abrirBanco() {
 
 // A primeira conta de um banco vazio vira o adm.
 export async function criarAdm(b) {
-  return (await b.chamar("bolao_cadastrar", { nome: "Chefe", usuario: "chefe", senha: "senha-do-adm" })).token;
+  return (await b.chamar("bolao_cadastrar", { nome: "Chefe", usuario: "chefe", senha: "senha-do-adm", telefone: "85988887777" })).token;
 }
-export async function cadastrar(b, nome = "Ana Souza", usuario = "ana", senha = "segredo1") {
-  return (await b.chamar("bolao_cadastrar", { nome, usuario, senha })).token;
+export async function cadastrar(b, nome = "Ana Souza", usuario = "ana", senha = "segredo1", telefone = "(85) 99999-1234") {
+  return (await b.chamar("bolao_cadastrar", { nome, usuario, senha, telefone })).token;
 }
 export async function idDe(b, adm, usuario) {
   return (await b.chamar("bolao_membros", { token: adm })).membros.find((m) => m.usuario === usuario)?.id;

@@ -1,6 +1,6 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=4";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=4";
-import { quandoSera } from "./sorteio.js?v=4";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=5";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=5";
+import { quandoSera } from "./sorteio.js?v=5";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -53,6 +53,8 @@ function campo(rotulo, nome, extra = "", { ajuda = "", antes = "" } = {}) {
 }
 const USUARIO = 'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"';
 const campoNome = (ajuda) => campo("Seu nome", "nome", 'autocomplete="name" maxlength="60"', { ajuda });
+const campoTelefone = () => campo("Telefone", "telefone", 'type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="(85) 99999-9999"', { ajuda: "WhatsApp, com DDD. Só o adm vê." });
+const telefone = (t) => t && `<a href="https://wa.me/55${t}" target="_blank" rel="noopener">(${t.slice(0, 2)}) ${t.slice(2, -4)}-${t.slice(-4)}</a>`;
 const campoSenha = (minimo) => campo("Senha", "senha", `type="password" autocomplete="new-password" minlength="${minimo}"`, { ajuda: `Pelo menos ${minimo} letras ou números.` });
 const campoValor = (valor) => campo("Quanto pagou", "valor", `type="text" inputmode="numeric" pattern="[0-9]*" maxlength="7" autocomplete="off" value="${valor}"`, { antes: "R$" });
 const formulario = (acao, dentro, botoes, extra = "") =>
@@ -99,13 +101,13 @@ const fora = {
     <section class="bloco"><p class="nota">Primeira vez aqui? Os jogos aparecem depois que o adm aprovar seu cadastro.</p>
     <a class="botao leve" href="#cadastro">Fazer meu cadastro</a></section>`,
   cadastro: () => `<section class="bloco"><h2>Fazer meu cadastro</h2>
-    ${formulario("cadastrar", campoNome("Como o adm conhece você.") +
+    ${formulario("cadastrar", campoNome("Como o adm conhece você.") + campoTelefone() +
       campo("Usuário", "usuario", USUARIO, { ajuda: "Você escolhe. Use para entrar depois." }) + campoSenha(6), "Enviar cadastro")}
     <a class="botao leve" href="#entrar">Já tenho cadastro</a></section>`,
   // Só aparece enquanto ninguém tem conta.
   primeiro: () => `${capa()}<section class="caixa bloco"><h2>A primeira conta é a do adm</h2>
     <p class="nota">Quem se cadastrar agora vira o adm: aprova as pessoas, lança os jogos e põe o resultado.</p>
-    ${formulario("cadastrar", campoNome("") + campo("Usuário", "usuario", USUARIO, { ajuda: "Você escolhe. Use para entrar depois." }) +
+    ${formulario("cadastrar", campoNome("") + campoTelefone() + campo("Usuário", "usuario", USUARIO, { ajuda: "Você escolhe. Use para entrar depois." }) +
       campoSenha(8), "Criar minha conta de adm")}</section>`,
   fechado: () => `${capa()}<section class="caixa bloco"><h2>Os cadastros abrem em breve</h2>
     <p class="nota">Volte daqui a pouco para se cadastrar e ver os jogos.</p></section>`,
@@ -168,11 +170,11 @@ const dentro = {
     if (r.erro) return `<p class="aviso">${esc(r.erro)}</p>`;
     const grupo = (s) => r.membros.filter((m) => m.papel !== "adm" && m.situacao === s);
     const nome = (m) => `<span class="nome">${esc(m.nome)}<small>${esc(m.usuario)}</small></span>`;
-    const aprovar = (m, outro) => `<div class="pessoa"><div class="quem">${nome(m)}</div><div class="dentro">${formulario("aprovar", campoValor(60),
+    const aprovar = (m, outro) => `<div class="pessoa"><div class="quem">${nome(m)}${telefone(m.telefone) || ""}</div><div class="dentro">${formulario("aprovar", campoValor(60),
       `<div class="dupla"><button>Aprovar</button>${outro}</div>`, `data-id="${m.id}"`)}</div></div>`;
     const remover = (m) => `<button type="button" class="leve" data-acao="membro" data-id="${m.id}" data-fazer="remover" data-confirma>Remover</button>`;
     const conta = (m, titulo, fim = "") => `<details class="pessoa"><summary>${titulo}<span class="pago">${m.valor ? reais(m.valor) : "Sem valor"}</span></summary>
-      <div class="dentro">${formulario("valor", campoValor(m.valor ?? 60), `<button class="leve">Salvar valor</button>`, `data-id="${m.id}"`)}
+      <div class="dentro">${m.telefone && m.papel !== "adm" ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formulario("valor", campoValor(m.valor ?? 60), `<button class="leve">Salvar valor</button>`, `data-id="${m.id}"`)}
       ${formulario("senha", campo("Nova senha", "senha", 'autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
         `<button class="leve">Trocar senha</button>`, `data-id="${m.id}"`)}${fim}</div></details>`;
     const [pendentes, aprovados, recusados] = ["pendente", "aprovado", "recusado"].map(grupo);
