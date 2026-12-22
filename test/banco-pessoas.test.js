@@ -1,0 +1,115 @@
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { abrirBanco, criarAdm, cadastrar, membro, mudar, idDe } from "./ajuda.js";
+
+let b;
+beforeEach(async () => { b = await abrirBanco(); });
+afterEach(async () => { await b.fechar(); });
+const J = [4, 11, 23, 35, 47, 58];
+const lancar = (token, ...jogos) => b.chamar("bolao_lancar", { token, jogos: JSON.stringify(jogos) });
+const ver = (token) => b.chamar("bolao_ver", { token });
+const dezenas = async (token) => (await ver(token)).jogos?.map((j) => j.dezenas);
+
+// ---- primeiro acesso do adm
+test("código errado não cria adm", async () => {
+  const r = await b.chamar("bolao_comecar", { codigo: "chute", nome: "X", usuario: "xis", senha: "12345678" });
+  assert.match(r.erro, /código/i);
+  assert.equal(r.token, undefined);
+});
+test("código certo cria o adm já dentro", async () => {
+  const { eu } = await ver(await criarAdm(b));
+  assert.deepEqual([eu.papel, eu.situacao], ["adm", "aprovado"]);
+});
+test("o código só serve uma vez", async () => {
+  await criarAdm(b);
+  const r = await b.chamar("bolao_comecar", { codigo: b.codigo, nome: "Y", usuario: "ypsilon", senha: "12345678" });
+  assert.match(r.erro, /já/i);
+});
+test("rodar o SQL de novo não apaga nada", async () => {
+  const adm = await criarAdm(b);
+  await lancar(adm, J);
+  await b.db.exec(b.sql);
+  assert.deepEqual(await dezenas(adm), [J]);
+});
+
+// ---- cadastro e aprovação
+test("cadastro novo fica pendente e não recebe os jogos", async () => {
+  const adm = await criarAdm(b);
+  await lancar(adm, J);
+  const r = await ver(await cadastrar(b));
+  assert.equal(r.eu.situacao, "pendente");
+  assert.equal(r.jogos, undefined);
+});
+test("depois de aprovada a pessoa recebe os jogos", async () => {
+  const adm = await criarAdm(b);
+  await lancar(adm, J);
+  assert.deepEqual(await dezenas(await membro(b, adm)), [J]);
+});
+test("recusada não recebe os jogos", async () => {
+  const adm = await criarAdm(b);
+  await lancar(adm, J);
+  const ana = await cadastrar(b);
+  await mudar(b, adm, "ana", "recusar");
+  const r = await ver(ana);
+  assert.equal(r.eu.situacao, "recusado");
+  assert.equal(r.jogos, undefined);
+});
+test("removida perde o acesso na hora", async () => {
+  const adm = await criarAdm(b);
+  const ana = await membro(b, adm);
+  await mudar(b, adm, "ana", "remover");
+  assert.equal((await ver(ana)).sair, true);
+});
+test("adm não se remove", async () => {
+  const adm = await criarAdm(b);
+  assert.ok((await mudar(b, adm, "chefe", "remover")).erro);
+  assert.equal((await ver(adm)).eu.papel, "adm");
+});
+test("não repete usuário, mesmo com acento, espaço ou maiúscula", async () => {
+  await cadastrar(b, "José", "jose");
+  assert.match((await b.chamar("bolao_cadastrar", { nome: "Outro", usuario: " JOSÉ ", senha: "segredo1" })).erro, /já existe/);
+});
+test("recusa senha curta", async () => {
+  assert.match((await b.chamar("bolao_cadastrar", { nome: "Ana", usuario: "ana", senha: "12345" })).erro, /6/);
+});
+
+// ---- login
+test("entra com a senha certa, mesmo digitando acento no usuário", async () => {
+  await cadastrar(b, "Miquéias", "miqueias");
+  const r = await b.chamar("bolao_entrar", { usuario: "Miquéias ", senha: "segredo1" });
+  assert.equal((await ver(r.token)).eu.usuario, "miqueias");
+});
+test("senha errada não entra", async () => {
+  await cadastrar(b);
+  const r = await b.chamar("bolao_entrar", { usuario: "ana", senha: "errada1" });
+  assert.ok(r.erro); assert.equal(r.token, undefined);
+});
+test("dez erros seguidos bloqueiam até a senha certa", async () => {
+  await cadastrar(b);
+  for (let i = 0; i < 10; i++) await b.chamar("bolao_entrar", { usuario: "ana", senha: "errada" + i });
+  assert.match((await b.chamar("bolao_entrar", { usuario: "ana", senha: "segredo1" })).erro, /minutos/);
+});
+test("o bloqueio acaba depois de 15 minutos", async () => {
+  await cadastrar(b);
+  for (let i = 0; i < 10; i++) await b.chamar("bolao_entrar", { usuario: "ana", senha: "errada" + i });
+  await b.db.exec("update bolao.tentativas set desde = desde - interval '16 minutes'");
+  assert.ok((await b.chamar("bolao_entrar", { usuario: "ana", senha: "segredo1" })).token);
+});
+test("sair encerra a sessão no banco", async () => {
+  const t = await cadastrar(b);
+  await b.chamar("bolao_sair", { token: t });
+  assert.equal((await ver(t)).sair, true);
+});
+test("nova senha dada pelo adm derruba a sessão antiga", async () => {
+  const adm = await criarAdm(b);
+  const ana = await membro(b, adm);
+  await mudar(b, adm, "ana", "senha", "novasenha");
+  assert.equal((await ver(ana)).sair, true);
+  assert.ok((await b.chamar("bolao_entrar", { usuario: "ana", senha: "novasenha" })).token);
+});
+test("senha e token não ficam guardados em texto", async () => {
+  const t = await cadastrar(b, "Ana", "ana", "segredo-visivel");
+  const tudo = JSON.stringify([(await b.db.query("select * from bolao.pessoas")).rows, (await b.db.query("select * from bolao.sessoes")).rows]);
+  assert.ok(!tudo.includes("segredo-visivel")); assert.ok(!tudo.includes(t));
+});
+

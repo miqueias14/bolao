@@ -1,0 +1,52 @@
+import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { readFileSync } from "node:fs";
+
+const SQL = readFileSync(new URL("../banco/banco.sql", import.meta.url), "utf8");
+
+// Um Postgres de verdade, com os mesmos papéis que o Supabase já traz prontos.
+// Monta o Postgres vazio uma vez por arquivo; cada teste começa de uma cópia dele.
+let vazio;
+async function postgresVazio() {
+  const db = await PGlite.create({ extensions: { pgcrypto } });
+  const copia = await db.dumpDataDir("none");
+  await db.close();
+  return copia;
+}
+
+export async function abrirBanco() {
+  vazio ??= postgresVazio();
+  const db = await PGlite.create({ extensions: { pgcrypto }, loadDataDir: await vazio });
+  await db.exec("create role anon; create role authenticated; create schema extensions; grant usage on schema extensions to anon;");
+  const saida = await db.exec(SQL);
+  const codigo = saida.at(-1)?.rows?.[0]?.codigo_do_adm;
+  // Chama como o site chama: papel anon, pela função pública.
+  const chamar = async (fn, args = {}) => {
+    const nomes = Object.keys(args);
+    const lista = nomes.map((n, i) => `${n} => $${i + 1}`).join(", ");
+    return db.transaction(async (tx) => {
+      await tx.query("set local role anon");
+      const r = await tx.query(`select public.${fn}(${lista}) as r`, nomes.map((n) => args[n]));
+      return r.rows[0].r;
+    });
+  };
+  return { db, codigo, chamar, sql: SQL, fechar: () => db.close() };
+}
+
+export async function criarAdm(b) {
+  return (await b.chamar("bolao_comecar", { codigo: b.codigo, nome: "Chefe", usuario: "chefe", senha: "senha-do-adm" })).token;
+}
+export async function cadastrar(b, nome = "Ana Souza", usuario = "ana", senha = "segredo1") {
+  return (await b.chamar("bolao_cadastrar", { nome, usuario, senha })).token;
+}
+export async function idDe(b, adm, usuario) {
+  return (await b.chamar("bolao_membros", { token: adm })).membros.find((m) => m.usuario === usuario)?.id;
+}
+export async function mudar(b, adm, usuario, acao, senha = null) {
+  return b.chamar("bolao_membro", { token: adm, id: await idDe(b, adm, usuario), acao, senha });
+}
+export async function membro(b, adm, usuario = "ana") {
+  const t = await cadastrar(b, "Ana Souza", usuario);
+  await mudar(b, adm, usuario, "aprovar");
+  return t;
+}
