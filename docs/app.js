@@ -1,7 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=13";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=13";
-import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=13";
-import { lerImagens, novosJogos } from "./leitor.js?v=13";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=14";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=14";
+import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=14";
+import { lerImagens, novosJogos } from "./leitor.js?v=14";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -100,10 +100,7 @@ const total=()=>`<section class="total"><p>Participantes aprovados</p><p class="
   <ul><li>${plural(estado.jogos.length,"jogo","jogos")}</li><li data-tempo>${estado.resultado?"Sorteado":relogio(estado.edicao.data)}</li></ul></section>`;
 function ferramentas(){
   return `<div class="bloco util"><p class="nota">${estado.participantes} participantes · ${estado.edicao.concurso?"Concurso "+estado.edicao.concurso+" · ":""}${dataBR(estado.edicao.data)} (Brasília)</p><div class="dupla"><button class="leve" data-acao="pdf">Imprimir / PDF</button><button class="leve" data-acao="csv">Excel (CSV)</button></div>
-  <a class="botao leve" href="${zap(`Confira os ${estado.jogos.length} jogos do bolão em ${baseSite}`)}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a>
-  <details class="caixa"><summary>Meu acesso · ${esc(estado.eu.nome)}</summary>
-  <p>Guarde o código em local seguro. Gerar outro invalida o anterior.</p>
-  <button data-acao="codigo">Gerar código de recuperação</button><p class="codigo"></p></details></div>`;
+  <a class="botao leve" href="${zap(`Confira os ${estado.jogos.length} jogos do bolão em ${baseSite}`)}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a></div>`;
 }
 function configuracao(){
   if(!estado.eu.principal)return "";
@@ -178,7 +175,7 @@ const capa = () => `<section class="capa"><h1>Bolão da Virada</h1>
   <ul class="dezenas sorteadas" aria-hidden="true">${dataBR(estado.data||"2026-12-31T20:00:00-03:00").slice(0,10).split("/").map(n=>`<li>${n.slice(-2)}</li>`).join("")}</ul>
   <p class="nota">Sorteio · ${dataBR(estado.data||"2026-12-31T20:00:00-03:00")} (Brasília)</p></section>`;
 const fora = {
-  recuperar:()=>`<section class="bloco"><h2>Recuperar acesso</h2><p>Use o código gerado em Meu acesso. Sem ele, fale com o administrador.</p>
+  recuperar:()=>`<section class="bloco"><h2>Recuperar acesso</h2><p>Use o código gerado em Minha conta. Sem ele, fale com o administrador.</p>
   ${formulario("recuperar",campo("Código de recuperação","codigo",'autocomplete="off"')+campoSenha(8),"Redefinir senha")}<a href="#entrar">Voltar</a></section>`,
   entrar: () => `${capa()}<section class="caixa bloco"><h2>Entrar</h2>
     ${formulario("entrar", campo("Usuário", "usuario", USUARIO) +
@@ -218,6 +215,9 @@ function resultado() {
   return `${sorteadas}<p>${PREMIO[melhor] ? `<b>Deu ${PREMIO[melhor]} no${quais.length > 1 ? "s jogos" : " jogo"} ${lista}!</b>`
     : `Não foi desta vez. O melhor jogo teve ${plural(melhor, "acerto", "acertos")}.`}</p></section>`;
 }
+
+const formSenha = (id) => formulario("senha", campo("Nova senha", "senha", 'type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
+  `<button class="leve">Trocar senha</button>`, `data-id="${id}"`);
 
 const dentro = {
   jogos: () => `${totalDeJogos()}${resultado()}${resumo()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
@@ -269,8 +269,7 @@ const dentro = {
       ? `<div class="pessoa"><div class="quem">${nome(m)}</div></div>`
       : conta(m, nome(m), `<div class="dupla">${cargo(m)}${remover(m)}</div>`));
     const conta = (m, titulo, fim = "") => `<details class="pessoa"><summary>${titulo}</summary>
-      <div class="dentro">${m.telefone && !m.sou_eu ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formulario("senha", campo("Nova senha", "senha", 'type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
-        `<button class="leve">Trocar senha</button>`, `data-id="${m.id}"`)}${fim}</div></details>`;
+      <div class="dentro">${m.telefone ? `<p>Telefone: ${telefone(m.telefone)}</p>` : ""}${formSenha(m.id)}${fim}</div></details>`;
     const [pendentes, aprovados, recusados] = ["pendente", "aprovado", "recusado"].map(grupo);
     const texto = encodeURIComponent(`Faça seu cadastro para ver os jogos do nosso bolão da Mega da Virada: ${baseSite}${estado.edicao.convite?"?convite="+estado.edicao.convite+"#cadastro":""}`);
     return `${total()}
@@ -289,9 +288,21 @@ const dentro = {
       <section class="bloco" data-grupo="Aprovados"><h2>Aprovados (${aprovados.length})</h2>
       ${aprovados.length ? `<p class="nota">Toque em um nome para gerenciar o acesso.</p>
         <div class="pessoas">${aprovados.map(aprovado).join("")}</div>` : `<p class="nota">Ninguém aprovado ainda.</p>`}</section>
-      ${recusados.length ? `<section class="bloco" data-grupo="Recusados"><h2>Recusados (${recusados.length})</h2><div class="pessoas">${recusados.map((m) => aprovar(m, remover(m))).join("")}</div></section>` : ""}
-      <section class="bloco"><div class="pessoas">${r.membros.filter((m) => m.sou_eu).map((m) =>
-        conta(m, `<span class="nome">Minha conta<small>${esc(m.nome)}</small></span>`)).join("")}</div></section>`;
+      ${recusados.length ? `<section class="bloco" data-grupo="Recusados"><h2>Recusados (${recusados.length})</h2><div class="pessoas">${recusados.map((m) => aprovar(m, remover(m))).join("")}</div></section>` : ""}`;
+  },
+
+  conta: async () => {
+    const { nome, usuario, papel } = estado.eu, adm = papel === "adm";
+    const r = adm ? await comToken("membros") : {};
+    if (r.erro) return `<p class="aviso">${esc(r.erro)}</p>`;
+    const eu = r.membros?.find((m) => m.sou_eu);
+    return `<section class="bloco"><h2>Minha conta</h2>
+      <div class="pessoa"><div class="quem"><span class="nome">${esc(nome)}${adm ? ` <span class="selo">adm</span>` : ""}<small>${esc(usuario)}</small></span></div></div></section>
+      ${eu ? `<section class="caixa bloco"><h2>Trocar minha senha</h2>${formSenha(eu.id)}</section>` : ""}
+      <section class="caixa bloco"><h2>Código de recuperação</h2>
+      <p class="nota">Serve para entrar se você esquecer a senha. Guarde em local seguro. Gerar outro código ou trocar a senha invalida o anterior.</p>
+      <button class="leve" data-acao="codigo">Gerar código de recuperação</button><p class="codigo"></p></section>
+      ${adm ? "" : `<a class="botao leve" href="#jogos">Voltar para os jogos</a>`}`;
   },
 };
 
@@ -302,7 +313,8 @@ const ABAS = {
   resultado: ["Resultado", '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H3.500c0 3 1.2 4.5 3.7 4.700M17 6h3.500c0 3-1.2 4.5-3.7 4.700M12 14v4M8 20h8"/>'],
   jogos: ["Ver jogos", '<circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>'],
 };
-const cabecalho = () => (estado.eu ? `<h1>Bolão da Virada</h1><button class="texto" data-acao="sair">Sair</button>` : "");
+const cabecalho = (aba) => (estado.eu ? `<h1>Bolão da Virada</h1><nav aria-label="Conta">${
+  estado.eu.situacao === "aprovado" ? `<a class="botao texto" href="#conta"${aba === "conta" ? ' aria-current="page"' : ""}>Minha conta</a>` : ""}<button class="texto" data-acao="sair">Sair</button></nav>` : "");
 const abas = (atual) => `<nav class="abas" aria-label="Área do adm"><div>${Object.entries(ABAS).map(([k, [nome, icone]]) =>
   `<a href="#${k}"${k === atual || (k === "adm" && atual === "corrigir") ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icone}</svg>${nome}${
     k === "membros" && estado.pendentes ? `<b aria-label="${estado.pendentes} esperando">${estado.pendentes}</b>` : ""}</a>`).join("")}</div></nav>`;
@@ -347,13 +359,13 @@ async function mostrar() {
     if (estado.eu.situacao === "pendente") espera = setTimeout(mostrar, 30000);
   } else {
     const adm = estado.eu.papel === "adm";
-    aba = !adm ? "jogos" : Object.hasOwn(dentro, pedida) ? pedida : "adm";
+    aba = !adm ? (pedida === "conta" ? "conta" : "jogos") : Object.hasOwn(dentro, pedida) ? pedida : "adm";
     html = await dentro[aba](id);
     if (minha !== vez) return;
     if (!sessao.token) return mostrar();
   }
   const doAdm = estado.eu?.papel === "adm";
-  topo.innerHTML = cabecalho();
+  topo.innerHTML = cabecalho(aba);
   tela.innerHTML = html;
   pronto();
   document.querySelector(".abas")?.remove();
@@ -637,7 +649,7 @@ setInterval(()=>{
 },1000);
 let atualizando=false;
 setInterval(async()=>{
-  if(document.hidden||atualizando||!estado.edicao||!(estado.eu.papel==="membro"||location.hash==="#jogos")||tela.querySelector("details[open]"))return;
+  if(document.hidden||atualizando||!estado.edicao||location.hash==="#conta"||!(estado.eu.papel==="membro"||location.hash==="#jogos")||tela.querySelector("details[open]"))return;
   const antes=vez;
   atualizando=true;
   try{

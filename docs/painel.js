@@ -1,4 +1,4 @@
-import { lerDezenas } from "./dezenas.js?v=13";
+import { lerDezenas } from "./dezenas.js?v=14";
 const zona = "America/Sao_Paulo";
 export function dataBR(data) {
   return new Date(data).toLocaleString("pt-BR", {timeZone:zona,dateStyle:"short",timeStyle:"short"});

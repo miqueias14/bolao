@@ -8,7 +8,7 @@ Site privado de conferência dos jogos. Não registra valores, pagamentos, cotas
 2. Publique a pasta `docs` completa no GitHub Pages, incluindo `ocr`. Mantenha a configuração do projeto em `docs/config.js` com a chave pública. Em banco novo, crie a conta principal antes de divulgar o endereço.
 3. Em Resultado, o principal define concurso e data. O horário inicial é 31/12/2026 às 20h de Brasília, um padrão configurável que precisa ser conferido pelo organizador. O sistema usa UTC−03 na entrada. O banco bloqueia jogos e fotos no horário escolhido, ao encerrar manualmente ou ao registrar um resultado. Corrigir ou excluir o resultado não destrava a edição. Revise os bilhetes antes do encerramento.
 4. Em Membros, use Exigir convite se quiser restringir novos cadastros. Renovar o link invalida o anterior. O convite é compartilhável e continua exigindo aprovação. Sem convite ativado o cadastro permanece aberto. A contagem considera todas as contas aprovadas, incluindo administradores.
-5. Em Ver jogos, abra Meu acesso e gere um código de recuperação. Guarde em local seguro. Para usá-lo, abra Esqueci minha senha. Cada código funciona uma vez e a troca encerra as sessões anteriores. Se o participante não tiver o código, o administrador pode trocar a senha.
+5. No topo do site, abra Minha conta e gere um código de recuperação. Guarde em local seguro. Para usá-lo, abra Esqueci minha senha. Cada código funciona uma vez e a troca encerra as sessões anteriores. Se o participante não tiver o código, o administrador pode trocar a senha.
 
 ## Operação
 

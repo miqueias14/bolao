@@ -199,8 +199,35 @@ test("principal nomeia outro adm, que entra na área do adm sem ver o principal"
   await a.getByText("Bia Lima").click();
   await a.getByRole("button", { name: "Remover" }).waitFor();
   assert.equal(await a.getByRole("button", { name: /Tornar adm|Tirar de adm/ }).count(), 0);
-  await a.getByText("Minha conta").waitFor();
   await foto(a, "outro-adm");
+});
+test("Minha conta fica em área própria, fora de Membros, e troca a senha do adm", async () => {
+  const p = await celular(await criarAdm(b), "#membros");
+  await p.getByText("Aprovados (0)").waitFor();
+  assert.equal(await p.locator("main").getByText("Minha conta").count(), 0);
+  await p.getByRole("link", { name: "Minha conta" }).click();
+  await p.getByRole("heading", { name: "Minha conta" }).waitFor();
+  await p.locator("main").getByText("Chefe").waitFor();
+  await foto(p, "minha-conta");
+  await semRolagemLateral(p);
+  await p.getByLabel("Nova senha").fill("outrasenha");
+  await p.getByRole("button", { name: "Trocar senha" }).click();
+  await p.getByText("Senha trocada").waitFor();
+  assert.ok(await entrar("chefe", "outrasenha"));
+});
+test("membro abre Minha conta, gera o código e volta aos jogos", async () => {
+  const adm = await criarAdm(b);
+  const p = await celular(await membro(b, adm));
+  await p.getByText("Total de jogos").waitFor();
+  assert.equal(await p.getByText("Gerar código de recuperação").count(), 0);
+  await p.getByRole("link", { name: "Minha conta" }).click();
+  await p.getByRole("button", { name: "Gerar código de recuperação" }).click();
+  await p.waitForFunction(() => document.querySelector(".codigo").textContent.length > 5);
+  assert.equal(await p.getByRole("button", { name: "Trocar senha" }).count(), 0);
+  await foto(p, "minha-conta-membro");
+  await semRolagemLateral(p);
+  await p.getByRole("link", { name: "Voltar para os jogos" }).click();
+  await p.getByText("Total de jogos").waitFor();
 });
 test("tela de carregamento aparece na abertura e sai quando o banco responde", async () => {
   await criarAdm(b);
