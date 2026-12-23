@@ -126,22 +126,56 @@ test("adm lança tocando nos números, corrige e apaga com confirmação", async
 });
 const entrar = async (usuario, senha) => (await b.chamar("bolao_entrar", { usuario, senha })).token;
 
-test("depois do resultado o membro vê os acertos", async () => {
+test("antes do sorteio o membro abre Resultado e vê quanto falta", async () => {
+  const ana = await celular(await membro(b, await criarAdm(b)));
+  await ana.getByRole("link", { name: "Resultado" }).click();
+  await ana.getByText("O resultado ainda não saiu").waitFor();
+  assert.equal(await ana.getByLabel("As 6 dezenas sorteadas").count(), 0);
+  await foto(ana, "resultado-antes");
+  await semRolagemLateral(ana);
+  await ana.getByRole("link", { name: "Ver jogos" }).click();
+  await ana.getByText("Total de jogos").waitFor();
+});
+test("depois do resultado o membro vê os acertos e o prêmio", async () => {
   const adm = await criarAdm(b);
-  await lancar(adm, [4, 11, 23, 35, 47, 58], [1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 12, 13, 14]);
+  await lancar(adm, [4, 11, 23, 35, 47, 58], [1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 12, 13, 14], [1, 2, 4, 11, 23, 60]);
   const p = await celular(adm, "#resultado");
   await p.getByLabel("As 6 dezenas sorteadas").fill("04 11 23 35 01 02");
+  await p.getByLabel("Quina").fill("mil");
+  await p.getByRole("button", { name: "Salvar resultado" }).click();
+  await p.getByText("Confira o valor da quina").waitFor();
+  await p.getByLabel("Quina").fill("45.000,00");
   await p.getByRole("button", { name: "Salvar resultado" }).click();
   await p.getByText("Resultado salvo").waitFor();
-  await foto(p, "adm-resultado");
   const ana = await celular(await membro(b, adm));
   await ana.locator('[data-jogo="4,11,23,35,47,58"][data-acertos="4"]').waitFor();
   assert.equal(await ana.locator('[data-jogo="1,2,3,4,5,6"]').getAttribute("data-acertos"), "3");
-  await ana.getByText(/Deu quadra no jogo 1/).waitFor();
-  await semRolagemLateral(ana);
+  await ana.getByText(/Deu quina no jogo 4/).waitFor();
   await foto(ana, "membro-resultado");
+  await ana.getByRole("link", { name: "Ver o resultado e o prêmio" }).click();
+  await ana.getByText("O bolão acertou!").waitFor();
+  await ana.getByText("Valor ainda não informado").waitFor();
+  await p.getByLabel("Quadra").fill("1.022,54");
+  await p.getByRole("button", { name: "Salvar resultado" }).click();
+  await p.getByText("R$ 46.022,54").waitFor();
+  await foto(p, "adm-resultado");
+  await semRolagemLateral(p);
+  await ana.reload();
+  await ana.getByText("R$ 46.022,54").waitFor();
+  assert.equal(await ana.locator("[data-jogo]").count(), 2, "só os jogos premiados");
+  await semRolagemLateral(ana);
+  await foto(ana, "resultado-ganhou");
 });
-
+test("sem prêmio, o resultado mostra os melhores jogos", async () => {
+  const adm = await criarAdm(b);
+  await lancar(adm, [4, 11, 23, 35, 47, 58], [1, 2, 3, 4, 5, 6]);
+  await b.chamar("bolao_resultado", { token: adm, dezenas: [1, 2, 3, 40, 50, 60] });
+  const ana = await celular(await membro(b, adm), "#resultado");
+  await ana.getByText("Não foi desta vez").waitFor();
+  await ana.locator('[data-jogo="1,2,3,4,5,6"]').waitFor();
+  assert.equal(await ana.locator("[data-jogo]").count(), 1);
+  await foto(ana, "resultado-perdeu");
+});
 test("foto do comprovante: adm manda, membro abre", async () => {
   const adm = await criarAdm(b);
   const p = await celular(adm);
@@ -226,7 +260,7 @@ test("membro abre Minha conta, gera o código e volta aos jogos", async () => {
   assert.equal(await p.getByRole("button", { name: "Trocar senha" }).count(), 0);
   await foto(p, "minha-conta-membro");
   await semRolagemLateral(p);
-  await p.getByRole("link", { name: "Voltar para os jogos" }).click();
+  await p.getByRole("link", { name: "Ver jogos" }).click();
   await p.getByText("Total de jogos").waitFor();
 });
 test("tela de carregamento aparece na abertura e sai quando o banco responde", async () => {
@@ -355,10 +389,12 @@ test("foto lida localmente, importação, filtros e consulta por concurso",async
   await p.getByRole("button",{name:"Salvar jogos"}).click();
   await p.getByLabel("Buscar dezenas").fill("04 58");
   assert.equal(await p.locator("[data-jogo]:visible").count(),1);
-  await p.route("https://servicebus2.caixa.gov.br/**",route=>route.fulfill({json:{numero:5000,dataApuracao:"31/12/2090",listaDezenas:["01","02","03","04","05","06"]},headers:{"access-control-allow-origin":"*"}}));
+  await p.route("https://servicebus2.caixa.gov.br/**",route=>route.fulfill({json:{numero:5000,dataApuracao:"31/12/2090",listaDezenas:["01","02","03","04","05","06"],listaRateioPremio:[{faixa:1,valorPremio:0},{faixa:2,valorPremio:45000.1},{faixa:3,valorPremio:1022.54}]},headers:{"access-control-allow-origin":"*"}}));
   await p.getByRole("link",{name:"Resultado"}).click();
   await p.getByRole("button",{name:"Consultar Caixa"}).click();
   await p.waitForFunction(()=>document.querySelector("[name=dezenas]").value.length>0);
   assert.equal(await p.getByLabel("As 6 dezenas sorteadas").inputValue(),"01 02 03 04 05 06");
+  assert.equal(await p.getByLabel("Quina").inputValue(),"45.000,10");
+  assert.equal(await p.getByLabel("Sena").inputValue(),"");
   await semRolagemLateral(p);
 });

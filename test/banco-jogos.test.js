@@ -58,6 +58,15 @@ test("corrige e apaga jogo", async () => {
 });
 
 // ---- resultado e comprovante
+test("prêmios: guarda com o resultado, some ao apagar e recusa valor inválido", async () => {
+  const adm = await criarAdm(b), por = (dezenas, premios) => b.chamar("bolao_resultado", { token: adm, dezenas, premios });
+  const d = [1, 2, 3, 4, 5, 6];
+  assert.deepEqual(await por(d, [1000000.5, null, 900]), {});
+  assert.deepEqual((await ver(adm)).premios, [1000000.5, null, 900]);
+  for (const ruim of [[1, 2], [-1, 0, 0], ["NaN", 0, 0]]) assert.match((await por(d, ruim)).erro, /prêmios/);
+  await por(null, [1, 2, 3]);
+  assert.equal((await ver(adm)).premios, null);
+});
 test("resultado: grava, corrige, apaga e exige 6 dezenas", async () => {
   const adm = await criarAdm(b);
   const por = (dezenas) => b.chamar("bolao_resultado", { token: adm, dezenas });

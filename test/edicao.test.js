@@ -1,9 +1,20 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {abrirBanco,criarAdm,cadastrar,idDe} from "./ajuda.js";
-import {faixas} from "../docs/painel.js";
+import {faixas,lerValor,premioTotal} from "../docs/painel.js";
 test("combinações de 8 dezenas com seis acertos",()=>{
   assert.deepEqual(faixas([{dezenas:[1,2,3,4,5,6,7,8]}],[1,2,3,4,5,6]),[1,12,15]);
+});
+test("lê valores em reais do jeito que a pessoa escrever",()=>{
+  for(const [t,v] of [["R$ 1.234.567,89",1234567.89],["1500",1500],["1.500",1500],["1022.54",1022.54],["",null],["0",0]])assert.equal(lerValor(t),v,t);
+  assert.ok(Number.isNaN(lerValor("mil reais")));
+  assert.ok(Number.isNaN(lerValor("1.23.4,5,6")));
+});
+test("soma o prêmio do bolão e só diz o valor quando sabe todos",()=>{
+  assert.equal(premioTotal([0,1,2],[null,40000,1000.5]),42001);
+  assert.equal(premioTotal([1,0,0],[null,40000,1000]),null);
+  assert.equal(premioTotal([1,0,0],[0,40000,1000]),null);
+  assert.equal(premioTotal([0,0,1],null),null);
 });
 test("convite, aprovação, recuperação, bloqueio e arquivo",async t=>{
   const b=await abrirBanco();

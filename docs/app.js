@@ -1,7 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=15";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=15";
-import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=15";
-import { lerImagens, novosJogos } from "./leitor.js?v=15";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=16";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=16";
+import { dataBR, relogio, faixas, consultar, baixar, csv, reais, lerValor, premioTotal } from "./painel.js?v=16";
+import { lerImagens, novosJogos } from "./leitor.js?v=16";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -45,10 +45,10 @@ async function comToken(funcao, dados) {
 
 // ---------------------------------------------------------------- pedaços de tela
 let numero = 0;
-function campo(rotulo, nome, extra = "", { ajuda = "", antes = "" } = {}) {
+function campo(rotulo, nome, extra = "", { ajuda = "", antes = "", opcional = false } = {}) {
   const id = `c${++numero}`, senha = extra.includes('type="password"');
   return `<div class="campo"><label for="${id}">${rotulo}</label>
-    <div class="entrada">${antes && `<span>${antes}</span>`}<input id="${id}" name="${nome}" required ${extra}>
+    <div class="entrada">${antes && `<span>${antes}</span>`}<input id="${id}" name="${nome}"${opcional ? "" : " required"} ${extra}>
     ${senha ? `<button type="button" class="olho" data-acao="mostrar-senha">Mostrar</button>` : ""}</div>${ajuda && `<small>${ajuda}</small>`}</div>`;
 }
 const USUARIO = 'autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="40"';
@@ -63,18 +63,19 @@ const bolas = (ds, sorteadas) => `<ul class="dezenas${sorteadas ? " apurado" : "
 const acertos = (jogo) => jogo.dezenas.filter((d) => estado.resultado.includes(d)).length;
 const PREMIO = { 4: "quadra", 5: "quina", 6: "sena" };
 
+const cartao = (j, comAcoes) => `
+    <div class="jogo" data-jogo="${j.dezenas}"${estado.resultado ? ` data-acertos="${acertos(j)}"` : ""}>
+      <div class="rotulo"><b>Jogo ${j.i + 1}</b>${estado.resultado ? `<span${PREMIO[Math.min(acertos(j), 6)] ? ' class="premio"' : ""}>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
+      ${bolas(j.dezenas, estado.resultado)}
+      ${comAcoes && !encerrado() ? `<div class="acoes"><a class="botao texto" href="#corrigir/${j.id}">Corrigir</a>
+        <button class="texto" data-acao="apagar-jogo" data-id="${j.id}" data-confirma>Apagar</button></div>` : ""}
+    </div>`;
 function listaDeJogos(comAcoes) {
   if (!estado.jogos.length) return `<section class="bloco"><h2>Jogos</h2><p class="nota">Nenhum jogo lançado ainda.</p></section>`;
   const res = estado.resultado;
   const ordem=estado.jogos.map((j,i)=>({...j,i}));
   if(res&&!comAcoes)ordem.sort((a,b)=>acertos(b)-acertos(a));
-  return `<section class="bloco"><h2>${comAcoes ? plural(estado.jogos.length, "jogo", "jogos") : "Números jogados"}</h2><input class="util" type="search" id="buscar-jogo" placeholder="Buscar dezenas, ex. 05 18" aria-label="Buscar dezenas"><div>${ordem.map(j => `
-    <div class="jogo" data-jogo="${j.dezenas}"${res ? ` data-acertos="${acertos(j)}"` : ""}>
-      <div class="rotulo"><b>Jogo ${j.i + 1}</b>${res ? `<span${PREMIO[Math.min(acertos(j), 6)] ? ' class="premio"' : ""}>${plural(acertos(j), "acerto", "acertos")}</span>` : ""}</div>
-      ${bolas(j.dezenas, res)}
-      ${comAcoes && !encerrado() ? `<div class="acoes"><a class="botao texto" href="#corrigir/${j.id}">Corrigir</a>
-        <button class="texto" data-acao="apagar-jogo" data-id="${j.id}" data-confirma>Apagar</button></div>` : ""}
-    </div>`).join("")}</div></section>`;
+  return `<section class="bloco"><h2>${comAcoes ? plural(estado.jogos.length, "jogo", "jogos") : "Números jogados"}</h2><input class="util" type="search" id="buscar-jogo" placeholder="Buscar dezenas, ex. 05 18" aria-label="Buscar dezenas"><div>${ordem.map((j) => cartao(j, comAcoes)).join("")}</div></section>`;
 }
 
 function volante(marcadas = []) {
@@ -117,10 +118,12 @@ function configuracao(){
   <div id="historico"></div><button class="leve" data-acao="arquivo">Edições anteriores</button><div id="arquivo"></div>
   <button class="leve" data-acao="backup">Baixar cópia da edição</button></section>`;
 }
-function resumo(){
-  if(!estado.resultado)return "";
-  const [s,q,c]=faixas(estado.jogos,estado.resultado);
-  return `<div class="faixas caixa">${["Sena","Quina","Quadra"].map((n,i)=>`<div>${n}<b>${[s,q,c][i]}</b></div>`).join("")}</div>`;
+// Campos de prêmio, na ordem em que o banco guarda.
+const FAIXAS=[["sena","Sena"],["quina","Quina"],["quadra","Quadra"]];
+const emCampo=(v)=>v?reais(v).replace("R$ ",""):"";
+function preencher(f,{dezenas,premios}){
+  f.elements.dezenas.value=dezenas.map(dois).join(" ");
+  FAIXAS.forEach(([k],i)=>{if(premios[i])f.elements[k].value=emCampo(premios[i]);});
 }
 const gerenciar=acao=>salvar("gerir",{acao},"Alteração salva.");
 const extras={
@@ -139,9 +142,8 @@ const extras={
   },
   caixa:async()=>{
     try{
-      const ds=await consultar(estado.edicao);
-      tela.querySelector('[name="dezenas"]').value=ds.map(dois).join(" ");
-      avisar("Confira as dezenas da Caixa antes de salvar.");
+      preencher(tela.querySelector('form[data-acao="resultado"]'),await consultar(estado.edicao));
+      avisar("Confira as dezenas e os prêmios da Caixa antes de salvar.");
     }catch{return {erro:"Resultado não confirmado. Confira a data e o concurso ou digite as dezenas."};}
   },
   historico:async()=>{
@@ -161,7 +163,7 @@ const extras={
   },
   backup:async()=>{
     const {concurso,data}=estado.edicao;
-    const copia={concurso,data,resultado:estado.resultado,jogos:estado.jogos,fotos:[]};
+    const copia={concurso,data,resultado:estado.resultado,premios:estado.premios,jogos:estado.jogos,fotos:[]};
     for(const id of estado.fotos){
       const r=await comToken("foto",{id});
       if(!r.dados)return {erro:"Não foi possível copiar todas as fotos."};
@@ -204,23 +206,44 @@ function esperando() {
 }
 
 // ---------------------------------------------------------------- telas de dentro
-function resultado() {
-  if (!estado.resultado) return "";
-  const sorteadas = `<section class="bloco"><h2>Números sorteados</h2>${bolas(estado.resultado).replace('"dezenas"', '"dezenas sorteadas"')}`;
-  if (!estado.jogos.length) return `${sorteadas}</section>`;
-  const notas = estado.jogos.map(acertos);
-  const melhor = Math.max(...notas);
+function manchete() {
+  if (!estado.jogos.length) return "Nenhum jogo foi lançado.";
+  const notas = estado.jogos.map(acertos), melhor = Math.max(...notas);
   const quais = notas.flatMap((n, i) => (n === melhor ? [i + 1] : []));
   const lista = new Intl.ListFormat("pt-BR").format(quais.map(String));
-  return `${sorteadas}<p>${PREMIO[melhor] ? `<b>Deu ${PREMIO[melhor]} no${quais.length > 1 ? "s jogos" : " jogo"} ${lista}!</b>`
-    : `Não foi desta vez. O melhor jogo teve ${plural(melhor, "acerto", "acertos")}.`}</p></section>`;
+  return PREMIO[melhor] ? `Deu ${PREMIO[melhor]} no${quais.length > 1 ? "s jogos" : " jogo"} ${lista}!`
+    : `O melhor jogo teve ${plural(melhor, "acerto", "acertos")}.`;
+}
+const saiu = () => (estado.resultado ? `<section class="caixa bloco"><h2>Saiu o resultado</h2><p>${manchete()}</p>
+  <a class="botao" href="#resultado">Ver o resultado e o prêmio</a></section>` : "");
+// O que todo mundo vê em Resultado: se acertou, quanto ganhou e com quais jogos.
+function placar() {
+  const { resultado, premios, edicao, jogos } = estado;
+  if (!resultado) return `<section class="total"><p>O resultado ainda não saiu</p><p class="valor dinheiro" data-tempo>${relogio(edicao.data)}</p>
+      <ul><li>Sorteio em ${dataBR(edicao.data)} (Brasília)</li></ul></section>
+    <section class="caixa bloco"><h2>Como vai funcionar</h2>
+      <p class="nota">Depois do sorteio, esta tela mostra os números sorteados, se o bolão acertou e o valor do prêmio.</p>
+      <ul class="regras"><li><b>6 acertos</b> Sena</li><li><b>5 acertos</b> Quina</li><li><b>4 acertos</b> Quadra</li></ul></section>`;
+  const ganhos = faixas(jogos, resultado), ganhou = ganhos.some(Boolean), valor = premioTotal(ganhos, premios);
+  const maior = Math.max(0, ...jogos.map(acertos));
+  const melhores = jogos.map((j, i) => ({ ...j, i })).filter((j) => (ganhou ? acertos(j) >= 4 : maior && acertos(j) === maior)).sort((a, b) => acertos(b) - acertos(a));
+  return `<section class="total${ganhou ? "" : " apagado"}"><p>${ganhou ? "O bolão acertou!" : "Resultado do bolão"}</p>
+      <p class="valor dinheiro">${!ganhou ? "Não foi desta vez" : valor === null ? "Valor ainda não informado" : reais(valor)}</p>
+      <ul><li>${manchete()}</li></ul></section>
+    <section class="bloco"><h2>Números sorteados</h2>${bolas(resultado).replace('"dezenas"', '"dezenas sorteadas"')}</section>
+    ${ganhou ? `<section class="caixa bloco"><h2>Prêmios do bolão</h2><ul class="regras">${FAIXAS.map(([, nome], i) =>
+      `<li><b>${plural(ganhos[i], "acerto", "acertos").replace(/acertos?/, nome.toLowerCase() + (ganhos[i] === 1 ? "" : "s"))}</b> ${
+        !ganhos[i] ? "" : premios?.[i] ? (ganhos[i] > 1 ? `${reais(premios[i])} cada` : reais(premios[i])) : "Valor não informado"}</li>`).join("")}</ul>
+      <p class="nota">Conta feita com os valores divulgados pela Caixa. O valor que vale é o pago por ela.</p></section>` : ""}
+    ${melhores.length ? `<section class="bloco"><h2>${ganhou ? "Jogos premiados" : "Quem chegou mais perto"}</h2><div>${melhores.slice(0, 10).map((j) => cartao(j)).join("")}</div>
+      <a class="botao leve" href="#jogos">Ver todos os jogos</a></section>` : ""}`;
 }
 
 const formSenha = (id) => formulario("senha", campo("Nova senha", "senha", 'type="password" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="6"', { ajuda: "Pelo menos 6 letras ou números." }),
   `<button class="leve">Trocar senha</button>`, `data-id="${id}"`);
 
 const dentro = {
-  jogos: () => `${totalDeJogos()}${resultado()}${resumo()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
+  jogos: () => `${totalDeJogos()}${saiu()}${listaDeJogos(false)}${estado.jogos.length ? `<p class="nota">Todos os jogos valem para todo mundo do bolão.</p>` : ""}
     ${estado.fotos.length ? `<details class="caixa" data-fotos><summary class="linha">Ver o comprovante da lotérica</summary><div class="fotos"></div></details>` : ""}
     ${ferramentas()}`,
 
@@ -248,10 +271,12 @@ const dentro = {
       <a class="botao leve" href="#adm">Voltar sem mudar</a></section>`;
   },
 
-  resultado: () => `<section class="bloco"><h2>Resultado do sorteio</h2>
+  resultado: () => estado.eu.papel !== "adm" ? placar() : `${estado.resultado ? placar() : ""}<section class="bloco"><h2>${estado.resultado ? "Corrigir o resultado" : "Resultado do sorteio"}</h2>
     <p class="nota">Sorteio · ${dataBR(estado.edicao.data)} (Brasília). Salvar o resultado encerra os jogos definitivamente.</p><button data-acao="caixa" class="leve">Consultar Caixa</button><p class="nota" id="consulta">Confira as dezenas antes de publicar.</p>
     ${formulario("resultado", campo("As 6 dezenas sorteadas", "dezenas",
-      `autocomplete="off" placeholder="00 00 00 00 00 00" value="${(estado.resultado || []).map(dois).join(" ")}"`), "Salvar resultado")}
+      `autocomplete="off" placeholder="00 00 00 00 00 00" value="${(estado.resultado || []).map(dois).join(" ")}"`) +
+      `<fieldset class="premios"><legend>Prêmio de cada aposta ganhadora (opcional)</legend><p class="nota">Copie da Caixa. Pode salvar sem os valores e completar depois.</p>${
+        FAIXAS.map(([k, nome], i) => campo(nome, k, `inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" value="${emCampo(estado.premios?.[i])}"`, { opcional: true })).join("")}</fieldset>`, "Salvar resultado")}
     ${estado.resultado ? `<button class="leve" data-acao="apagar-resultado" data-confirma>Apagar resultado</button>` : ""}</section>${configuracao()}`,
 
   membros: async () => {
@@ -301,8 +326,7 @@ const dentro = {
       ${eu ? `<section class="caixa bloco"><h2>Trocar minha senha</h2>${formSenha(eu.id)}</section>` : ""}
       <section class="caixa bloco"><h2>Código de recuperação</h2>
       <p class="nota">Serve para entrar se você esquecer a senha. Guarde em local seguro. Gerar outro código ou trocar a senha invalida o anterior.</p>
-      <button class="leve" data-acao="codigo">Gerar código de recuperação</button><p class="codigo"></p></section>
-      ${adm ? "" : `<a class="botao leve" href="#jogos">Voltar para os jogos</a>`}`;
+      <button class="leve" data-acao="codigo">Gerar código de recuperação</button><p class="codigo"></p></section>`;
   },
 };
 
@@ -315,7 +339,7 @@ const ABAS = {
 };
 const cabecalho = (aba) => (estado.eu ? `<h1>Bolão da Virada</h1><nav aria-label="Conta">${
   estado.eu.situacao === "aprovado" ? `<a class="botao texto" href="#conta"${aba === "conta" ? ' aria-current="page"' : ""}>Minha conta</a>` : ""}<button class="texto" data-acao="sair">Sair</button></nav>` : "");
-const abas = (atual) => `<nav class="abas" aria-label="Área do adm"><div>${Object.entries(ABAS).map(([k, [nome, icone]]) =>
+const abas = (atual) => `<nav class="abas" aria-label="Áreas do site"><div>${(estado.eu.papel === "adm" ? Object.keys(ABAS) : ["jogos", "resultado"]).map((k) => [k, ABAS[k]]).map(([k, [nome, icone]]) =>
   `<a href="#${k}"${k === atual || (k === "adm" && atual === "corrigir") ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${icone}</svg>${nome}${
     k === "membros" && estado.pendentes ? `<b aria-label="${estado.pendentes} esperando">${estado.pendentes}</b>` : ""}</a>`).join("")}</div></nav>`;
 
@@ -359,7 +383,7 @@ async function mostrar() {
     if (estado.eu.situacao === "pendente") espera = setTimeout(mostrar, 30000);
   } else {
     const adm = estado.eu.papel === "adm";
-    aba = !adm ? (pedida === "conta" ? "conta" : "jogos") : Object.hasOwn(dentro, pedida) ? pedida : "adm";
+    aba = !adm ? (["conta", "resultado"].includes(pedida) ? pedida : "jogos") : Object.hasOwn(dentro, pedida) ? pedida : "adm";
     html = await dentro[aba](id);
     if (minha !== vez) return;
     if (!sessao.token) return mostrar();
@@ -369,14 +393,16 @@ async function mostrar() {
   tela.innerHTML = html;
   pronto();
   document.querySelector(".abas")?.remove();
-  if (doAdm) tela.insertAdjacentHTML("afterend", abas(aba));
-  document.body.classList.toggle("com-abas", doAdm);
-  if(aba==="resultado"&&!estado.resultado&&Date.now()>=Date.parse(estado.edicao.data)){
-    const input=tela.querySelector('[name="dezenas"]');
-    consultar(estado.edicao).then(ds=>{if(input.isConnected&&!input.value){
-      input.value=ds.map(dois).join(" ");
-      tela.querySelector("#consulta").textContent="Dezenas da Caixa. Confira antes de salvar.";
-    }}).catch(()=>{});
+  if (aba) tela.insertAdjacentHTML("afterend", abas(aba));
+  document.body.classList.toggle("com-abas", !!aba);
+  if(doAdm&&aba==="resultado"&&(!estado.resultado||!estado.premios)&&Date.now()>=Date.parse(estado.edicao.data)){
+    const f=tela.querySelector('form[data-acao="resultado"]');
+    consultar(estado.edicao).then(r=>{
+      const campos=[f.elements.dezenas,...FAIXAS.map(([k])=>f.elements[k])];
+      if(!f.isConnected||campos.some(c=>c.value!==c.defaultValue)||estado.resultado&&String(estado.resultado)!==String(r.dezenas))return;
+      preencher(f,r);
+      tela.querySelector("#consulta").textContent="Dados da Caixa. Confira as dezenas e os prêmios antes de salvar.";
+    }).catch(()=>{});
   }
 }
 
@@ -431,7 +457,10 @@ const enviar = {
   aprovar: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "aprovar", senha: null }, "Cadastro aprovado."),
   resultado: (f) => {
     const r = lerDezenas(f.elements.dezenas.value, 6, 6);
-    return r.erro ? { erro: `O resultado: ${r.erro}.` } : salvar("resultado", { dezenas: r.dezenas }, "Resultado salvo. Todo mundo já vê os acertos.");
+    if (r.erro) return { erro: `O resultado: ${r.erro}.` };
+    const premios = FAIXAS.map(([k]) => lerValor(f.elements[k].value)), ruim = premios.findIndex(Number.isNaN);
+    if (ruim >= 0) return { erro: `Confira o valor da ${FAIXAS[ruim][0]}. Escreva como 1.234,56.` };
+    return salvar("resultado", { dezenas: r.dezenas, premios }, "Resultado salvo. Todo mundo já vê os acertos.");
   },
   senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value }, "Senha trocada."),
 };

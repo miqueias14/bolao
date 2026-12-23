@@ -153,6 +153,8 @@ alter table bolao.config add column if not exists concurso int;
 alter table bolao.config add column if not exists data_hora timestamptz not null default '2026-12-31 20:00-03';
 alter table bolao.config add column if not exists fechado boolean not null default false;
 alter table bolao.config add column if not exists convite text;
+-- Prêmio de cada aposta ganhadora: sena, quina e quadra.
+alter table bolao.config add column if not exists premios numeric[];
 alter table bolao.pessoas add column if not exists recuperacao text;
 alter table bolao.fotos add column if not exists jogos bigint[] not null default '{}';
 update bolao.config set fechado=true where resultado is not null;
@@ -211,13 +213,13 @@ begin
    if data_nova is null or data_nova<=now() or numero<1 then return jsonb_build_object('erro','Confira o concurso e a data futura.'); end if;
    if acao='nova' then
      if c.resultado is null then return jsonb_build_object('erro','Registre o resultado antes de arquivar.'); end if;
-     registro:=jsonb_build_object('data',c.data_hora,'concurso',c.concurso,'resultado',c.resultado,
+     registro:=jsonb_build_object('data',c.data_hora,'concurso',c.concurso,'resultado',c.resultado,'premios',c.premios,
        'jogos',(select jsonb_agg(j order by id) from bolao.jogos j),'fotos',(select jsonb_agg(f order by id) from bolao.fotos f));
      insert into bolao.edicoes(dados) values(registro);
      delete from bolao.fotos where true;
      delete from bolao.jogos where true;
    elsif bolao.travado() then return jsonb_build_object('erro','Edição encerrada.'); end if;
-   update bolao.config set concurso=numero,data_hora=data_nova,resultado=null,fechado=false where unica;
+   update bolao.config set concurso=numero,data_hora=data_nova,resultado=null,premios=null,fechado=false where unica;
  else return jsonb_build_object('erro','Opção inválida.'); end if;
  perform bolao.logar(token,acao,jsonb_build_object('concurso',numero,'data',data_nova));
  return '{}';
@@ -308,6 +310,7 @@ begin
     'vinculos',(select jsonb_object_agg(id,jogos) from bolao.fotos),
     'jogos', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'dezenas', dezenas) order by id), '[]') from bolao.jogos),
     'resultado', (select to_jsonb(resultado) from bolao.config),
+    'premios', (select to_jsonb(premios) from bolao.config),
     'fotos', (select coalesce(jsonb_agg(id order by id), '[]') from bolao.fotos));
   if p.papel <> 'membro' then
     -- O auxiliar não vê o principal, nem indiretamente pela soma.
@@ -422,15 +425,20 @@ begin
   return '{}';
 end $$;
 
-create or replace function public.bolao_resultado(token text, dezenas int[]) returns jsonb
+drop function if exists public.bolao_resultado(text, int[]);
+create or replace function public.bolao_resultado(token text, dezenas int[], premios numeric[] default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare e text;
 begin
   if not bolao.eh_adm(token) then return bolao.negado(); end if;
   if dezenas is not null then e := bolao.erro_nas_dezenas(dezenas, 6, 6); end if;
   if e is not null then return jsonb_build_object('erro', 'Não deu para salvar: ' || e || '.'); end if;
+  if premios is not null and (cardinality(premios) <> 3 or exists (select 1 from unnest(premios) x where x < 0 or x >= 1e11 or x = 'NaN')) then
+    return jsonb_build_object('erro', 'Confira o valor dos prêmios.');
+  end if;
   perform bolao.logar(token,'resultado',to_jsonb(dezenas));
-  update bolao.config set fechado=true, resultado = bolao.ordenar(dezenas) where unica;
+  update bolao.config set fechado=true, resultado = bolao.ordenar(dezenas),
+    premios = case when dezenas is not null then bolao_resultado.premios end where unica;
   return '{}';
 end $$;
 
