@@ -1,7 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=14";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=14";
-import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=14";
-import { lerImagens, novosJogos } from "./leitor.js?v=14";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=15";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=15";
+import { dataBR, relogio, faixas, consultar, baixar, csv } from "./painel.js?v=15";
+import { lerImagens, novosJogos } from "./leitor.js?v=15";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -99,7 +99,7 @@ function totalDeJogos(){
 const total=()=>`<section class="total"><p>Participantes aprovados</p><p class="valor">${estado.participantes}</p>
   <ul><li>${plural(estado.jogos.length,"jogo","jogos")}</li><li data-tempo>${estado.resultado?"Sorteado":relogio(estado.edicao.data)}</li></ul></section>`;
 function ferramentas(){
-  return `<div class="bloco util"><p class="nota">${estado.participantes} participantes · ${estado.edicao.concurso?"Concurso "+estado.edicao.concurso+" · ":""}${dataBR(estado.edicao.data)} (Brasília)</p><div class="dupla"><button class="leve" data-acao="pdf">Imprimir / PDF</button><button class="leve" data-acao="csv">Excel (CSV)</button></div>
+  return `<div class="bloco util"><p class="nota">${plural(estado.participantes, "participante", "participantes")} · ${estado.edicao.concurso?"Concurso "+estado.edicao.concurso+" · ":""}${dataBR(estado.edicao.data)} (Brasília)</p><div class="dupla"><button class="leve" data-acao="pdf">Imprimir / PDF</button><button class="leve" data-acao="csv">Excel (CSV)</button></div>
   <a class="botao leve" href="${zap(`Confira os ${estado.jogos.length} jogos do bolão em ${baseSite}`)}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a></div>`;
 }
 function configuracao(){

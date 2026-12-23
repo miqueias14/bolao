@@ -83,7 +83,7 @@ test("recusa senha curta", async () => {
 
 test("aprovação sem pagamentos",async()=>{
  const adm=await criarAdm(b), ana=await membro(b,adm);
- assert.equal((await ver(ana)).participantes,2);
+ assert.equal((await ver(ana)).participantes,1); // o principal não entra na conta
  assert.equal((await ver(adm)).total,undefined);
  assert.ok((await b.chamar("bolao_membros",{token:adm})).membros.every(m=>!("valor" in m)));
  assert.ok((await mudar(b,adm,"ana","valor")).erro);
@@ -108,8 +108,8 @@ test("o outro adm não recebe nada do principal: nem na lista, nem na soma", asy
   const lista = await b.chamar("bolao_membros", { token: ana });
   assert.deepEqual(lista.membros.map((m) => m.usuario), ["ana"]);
   const r = await ver(ana);
-  assert.deepEqual([r.total, r.participantes], [undefined, 2]);
-  assert.equal(r.eu.principal, false);
+  assert.deepEqual([r.total, r.participantes], [undefined, 1]);
+  assert.doesNotMatch(JSON.stringify(r), /principal|chefe/i);
   assert.equal((await ver(chefe)).total, undefined);
 });
 test("o outro adm não consegue mexer no principal, nem sabendo o número dele", async () => {
@@ -124,11 +124,11 @@ test("só o principal nomeia, tira ou altera outros adms", async () => {
   const { chefe, ana } = await comOutroAdm();
   for (const u of ["bia", "caio"]) { await cadastrar(b, u, u); await mudar(b, chefe, u, "aprovar"); }
   await mudar(b, chefe, "caio", "promover");
-  assert.match((await mudar(b, ana, "bia", "promover")).erro, /principal/);
+  assert.match((await mudar(b, ana, "bia", "promover")).erro, /não pode/);
   for (const acao of ["rebaixar", "remover", "recusar", "senha", "valor"])
-    assert.match((await mudar(b, ana, "caio", acao, { senha: "tomeiconta" })).erro, /principal/, acao);
+    assert.match((await mudar(b, ana, "caio", acao, { senha: "tomeiconta" })).erro, /não pode/, acao);
   assert.deepEqual(await mudar(b, ana, "ana", "senha", { senha: "minhanova" }), {});
-  assert.match((await mudar(b, ana, "ana", "remover")).erro, /principal/);
+  assert.match((await mudar(b, ana, "ana", "remover")).erro, /não pode/);
 });
 test("quem deixa de ser adm volta a ser membro na hora", async () => {
   const { chefe, ana } = await comOutroAdm();

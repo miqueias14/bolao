@@ -298,11 +298,13 @@ declare p bolao.pessoas := bolao.quem(token); r jsonb;
 begin
   if p.id is null then return jsonb_build_object('sair', true); end if;
   r := jsonb_build_object('eu', jsonb_build_object('nome', p.nome, 'usuario', p.usuario, 'situacao', p.situacao,
-    'papel', case when p.papel = 'membro' then 'membro' else 'adm' end, 'principal', p.papel = 'adm'));
+    'papel', case when p.papel = 'membro' then 'membro' else 'adm' end));
+  if p.papel = 'adm' then r := jsonb_set(r, '{eu,principal}', 'true'); end if;
   if p.situacao <> 'aprovado' then return r; end if;
   r := r || jsonb_build_object(
     'edicao',(select jsonb_build_object('concurso',concurso,'data',data_hora,'fechado',fechado or now()>=data_hora,'convite',case when p.papel<>'membro' then convite end) from bolao.config),
-    'participantes',(select count(*) from bolao.pessoas where situacao='aprovado'),
+    -- O principal não entra na contagem, para ninguém descobrir pela soma.
+    'participantes',(select count(*) from bolao.pessoas where situacao='aprovado' and papel<>'adm'),
     'vinculos',(select jsonb_object_agg(id,jogos) from bolao.fotos),
     'jogos', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'dezenas', dezenas) order by id), '[]') from bolao.jogos),
     'resultado', (select to_jsonb(resultado) from bolao.config),
@@ -349,7 +351,7 @@ begin
   end if;
   proprio := alvo.id = eu.id and acao = 'senha';
   if eu.papel <> 'adm' and not proprio and (alvo.papel = 'auxiliar' or acao in ('promover', 'rebaixar')) then
-    return jsonb_build_object('erro', 'Só o adm principal pode fazer isso.');
+    return jsonb_build_object('erro', 'Você não pode fazer isso.');
   end if;
   if alvo.papel = 'adm' and not proprio then return jsonb_build_object('erro', 'O adm principal não pode ser alterado aqui.'); end if;
   case acao
