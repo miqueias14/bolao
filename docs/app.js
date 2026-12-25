@@ -1,7 +1,7 @@
-import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=16";
-import { lerJogos, lerDezenas } from "./dezenas.js?v=16";
-import { dataBR, relogio, faixas, consultar, baixar, csv, reais, lerValor, premioTotal } from "./painel.js?v=16";
-import { lerImagens, novosJogos } from "./leitor.js?v=16";
+import { URL_DO_BANCO, CHAVE_PUBLICA } from "./config.js?v=17";
+import { lerJogos, lerDezenas } from "./dezenas.js?v=17";
+import { dataBR, relogio, faixas, consultar, baixar, csv, reais, lerValor, premioTotal } from "./painel.js?v=17";
+import { lerImagens, novosJogos } from "./leitor.js?v=17";
 
 const tela = document.getElementById("tela");
 const topo = document.getElementById("topo");
@@ -123,7 +123,7 @@ const FAIXAS=[["sena","Sena"],["quina","Quina"],["quadra","Quadra"]];
 const emCampo=(v)=>v?reais(v).replace("R$ ",""):"";
 function preencher(f,{dezenas,premios}){
   f.elements.dezenas.value=dezenas.map(dois).join(" ");
-  FAIXAS.forEach(([k],i)=>{if(premios[i])f.elements[k].value=emCampo(premios[i]);});
+  f.dataset.premios=JSON.stringify(premios);
 }
 const gerenciar=acao=>salvar("gerir",{acao},"Alteração salva.");
 const extras={
@@ -143,7 +143,7 @@ const extras={
   caixa:async()=>{
     try{
       preencher(tela.querySelector('form[data-acao="resultado"]'),await consultar(estado.edicao));
-      avisar("Confira as dezenas e os prêmios da Caixa antes de salvar.");
+      avisar("Dezenas e premiação consultadas na Caixa. Confira as dezenas antes de salvar.");
     }catch{return {erro:"Resultado não confirmado. Confira a data e o concurso ou digite as dezenas."};}
   },
   historico:async()=>{
@@ -272,11 +272,10 @@ const dentro = {
   },
 
   resultado: () => estado.eu.papel !== "adm" ? placar() : `${estado.resultado ? placar() : ""}<section class="bloco"><h2>${estado.resultado ? "Corrigir o resultado" : "Resultado do sorteio"}</h2>
-    <p class="nota">Sorteio · ${dataBR(estado.edicao.data)} (Brasília). Salvar o resultado encerra os jogos definitivamente.</p><button data-acao="caixa" class="leve">Consultar Caixa</button><p class="nota" id="consulta">Confira as dezenas antes de publicar.</p>
+    <p class="nota">Sorteio · ${dataBR(estado.edicao.data)} (Brasília). Salvar o resultado encerra os jogos definitivamente.</p><button data-acao="caixa" class="leve">Buscar dezenas e premiação na Caixa</button><p class="nota" id="consulta">Digite as dezenas ou busque na Caixa. A premiação será importada quando as dezenas coincidirem com o resultado oficial.</p>
     ${formulario("resultado", campo("As 6 dezenas sorteadas", "dezenas",
       `autocomplete="off" placeholder="00 00 00 00 00 00" value="${(estado.resultado || []).map(dois).join(" ")}"`) +
-      `<fieldset class="premios"><legend>Prêmio de cada aposta ganhadora (opcional)</legend><p class="nota">Copie da Caixa. Pode salvar sem os valores e completar depois.</p>${
-        FAIXAS.map(([k, nome], i) => campo(nome, k, `inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" value="${emCampo(estado.premios?.[i])}"`, { opcional: true })).join("")}</fieldset>`, "Salvar resultado")}
+      `<p class="nota">Premiação: ${estado.premios?.some(Boolean) ? estado.premios.map((v,i)=>`${FAIXAS[i][1]} ${v?reais(v):"pendente"}`).join(" · ") : "aguardando consulta à Caixa"}</p>`, "Salvar resultado")}
     ${estado.resultado ? `<button class="leve" data-acao="apagar-resultado" data-confirma>Apagar resultado</button>` : ""}</section>${configuracao()}`,
 
   membros: async () => {
@@ -398,7 +397,7 @@ async function mostrar() {
   if(doAdm&&aba==="resultado"&&(!estado.resultado||!estado.premios)&&Date.now()>=Date.parse(estado.edicao.data)){
     const f=tela.querySelector('form[data-acao="resultado"]');
     consultar(estado.edicao).then(r=>{
-      const campos=[f.elements.dezenas,...FAIXAS.map(([k])=>f.elements[k])];
+      const campos=[f.elements.dezenas];
       if(!f.isConnected||campos.some(c=>c.value!==c.defaultValue)||estado.resultado&&String(estado.resultado)!==String(r.dezenas))return;
       preencher(f,r);
       tela.querySelector("#consulta").textContent="Dados da Caixa. Confira as dezenas e os prêmios antes de salvar.";
@@ -455,12 +454,15 @@ const enviar = {
       : salvar("corrigir", { id: Number(f.dataset.id), dezenas: r.dezenas }, "Jogo corrigido.", "#adm");
   },
   aprovar: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "aprovar", senha: null }, "Cadastro aprovado."),
-  resultado: (f) => {
+  resultado: async (f) => {
     const r = lerDezenas(f.elements.dezenas.value, 6, 6);
     if (r.erro) return { erro: `O resultado: ${r.erro}.` };
-    const premios = FAIXAS.map(([k]) => lerValor(f.elements[k].value)), ruim = premios.findIndex(Number.isNaN);
-    if (ruim >= 0) return { erro: `Confira o valor da ${FAIXAS[ruim][0]}. Escreva como 1.234,56.` };
-    return salvar("resultado", { dezenas: r.dezenas, premios }, "Resultado salvo. Todo mundo já vê os acertos.");
+    let premios = String(estado.resultado)===String(r.dezenas) ? estado.premios : null;
+    try {
+      const oficial=await consultar(estado.edicao);
+      if(String(oficial.dezenas)===String(r.dezenas)) premios=oficial.premios;
+    } catch { /* a consulta pode falhar; as dezenas ainda podem ser publicadas */ }
+    return salvar("resultado", { dezenas: r.dezenas, premios }, premios?.some(Boolean) ? "Resultado e premiação salvos." : "Dezenas salvas. Premiação pendente; tente buscar na Caixa depois.");
   },
   senha: (f) => salvar("membro", { id: Number(f.dataset.id), acao: "senha", senha: f.elements.senha.value }, "Senha trocada."),
 };
